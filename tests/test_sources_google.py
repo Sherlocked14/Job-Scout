@@ -94,3 +94,14 @@ def test_quota_left_swallows_network_error():
         respx.get(ACCOUNT).mock(side_effect=httpx.ConnectError("boom"))
         with httpx.Client() as c:
             assert google_jobs.quota_left(c, KEY) is None
+
+
+@pytest.mark.parametrize(
+    "msg",
+    ["Google hasn't returned any results for this query.", "GOOGLE HASN'T RETURNED ANY RESULTS for this query."],
+)
+def test_no_results_error_returns_empty(msg):
+    with respx.mock:
+        respx.get(SEARCH).respond(200, json={"error": msg})
+        with httpx.Client() as c:
+            assert _search(c) == []

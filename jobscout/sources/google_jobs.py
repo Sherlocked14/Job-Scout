@@ -11,6 +11,9 @@ SOURCE = "google_jobs"
 SEARCH_URL = "https://serpapi.com/search.json"
 ACCOUNT_URL = "https://serpapi.com/account.json"
 
+# SerpAPI reports a query with zero hits as an "error" on a 200 response.
+_NO_RESULTS = "hasn't returned any results"
+
 _RELATIVE = re.compile(r"^(\d+)(\+)?\s*(minute|hour|day)s?\s+ago$", re.IGNORECASE)
 
 
@@ -26,6 +29,8 @@ def _get(client: httpx.Client, url: str, api_key: str, params: dict[str, str]) -
     if not isinstance(data, dict):
         raise SourceError(f"{SOURCE}: unexpected response shape")
     if data.get("error"):
+        if _NO_RESULTS in str(data["error"]).lower():
+            return {}
         raise SourceError(_redact(f"{SOURCE}: {data['error']}", api_key))
     return data
 
