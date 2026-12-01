@@ -407,3 +407,17 @@ def test_seniority_in_both_titles_still_verifies(client, settings):
     url = "https://careers.acme.com/jobs/12/flutter"
     respx.get(url).respond(200, html=page("Senior Flutter Developer | Acme Careers"))
     assert check_page(client, url, "Senior Flutter Developer", settings) is True
+
+
+# ---------------------------------------------------------------- final review: T7-M3
+
+@pytest.mark.parametrize("url,company", [
+    ("https://www.glassdoor.co.in/job-listing/x", "Glassdoor"),
+    ("https://indeed.co.in/viewjob?jk=1", "Indeed"),
+    ("https://www.monsterindia.com/job/1", "Monsterindia"),
+    ("https://angel.co/company/acme/jobs/1", "Angel"),
+    ("https://lnkd.in/abc123", "Lnkd"),
+])
+def test_more_job_boards_never_allowed(url, company, settings):
+    # The label rule would accept these for a same-named company; a job board never counts.
+    assert not is_allowed_link(url, company, {}, settings)

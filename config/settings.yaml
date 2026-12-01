@@ -34,6 +34,11 @@ job_board_domains:
   - wellfound.com
   - hirist.tech
   - iimjobs.com
+  - glassdoor.co.in
+  - indeed.co.in
+  - monsterindia.com
+  - angel.co
+  - lnkd.in
 ats_host_domains: [greenhouse.io, lever.co, ashbyhq.com, myworkdayjobs.com, smartrecruiters.com, darwinbox.in, keka.com, zohorecruit.com, zohorecruit.in, freshteam.com, workable.com, recruitee.com]
 closed_phrases: [no longer accepting, position has been filled, job has expired, no longer available, this job is closed, posting has closed]
 quota_warn_below: 20
