@@ -94,7 +94,10 @@ def _title_matches(html_str: str, text: str, title: str) -> bool:
         pass
     want = normalize_title(title)
     candidates = [normalize_title(c) for c in parser.titles] or [normalize_title(text)]
-    return any(fuzz.partial_ratio(want, c) >= 90 for c in candidates if c)
+    # The wanted title must stay the needle: a shorter candidate would be searched inside it.
+    return any(
+        len(c) >= len(want) and fuzz.partial_ratio(want, c) >= 90 for c in candidates if c
+    )
 
 
 def _evaluate(

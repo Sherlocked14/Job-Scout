@@ -323,3 +323,26 @@ def test_path1_case_different_title_matches_and_best_wins(client, settings):
     exact = ats_job(key="greenhouse:acme:2", title="FLUTTER DEVELOPER")
     out = verify_aggregated(job(), build_ats_index([weak, exact]), COMPANIES, client, settings)
     assert out.key == "greenhouse:acme:2"
+
+
+@respx.mock
+def test_shorter_page_title_does_not_verify_longer_wanted_title(client, settings):
+    url = "https://careers.acme.com/jobs/7/backend"
+    respx.get(url).respond(200, html=(
+        "<html><head><title>Backend Engineer</title></head><body><h1>Backend Engineer</h1></body></html>"))
+    assert check_page(client, url, "Senior Backend Engineer", settings) is False
+
+
+@respx.mock
+def test_short_h1_only_does_not_verify(client, settings):
+    url = "https://careers.acme.com/jobs/8/dev"
+    respx.get(url).respond(200, html="<html><body><h1>Developer</h1><p>Flutter Developer</p></body></html>")
+    assert check_page(client, url, "Flutter Developer", settings) is False
+
+
+@respx.mock
+def test_longer_decorated_title_verifies(client, settings):
+    url = "https://careers.acme.com/jobs/9/flutter"
+    respx.get(url).respond(200, html=(
+        "<html><head><title>Flutter Developer | Acme Careers</title></head><body>Apply</body></html>"))
+    assert check_page(client, url, "Flutter Developer", settings) is True
