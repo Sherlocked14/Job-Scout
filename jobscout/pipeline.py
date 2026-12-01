@@ -68,8 +68,9 @@ def run(
 
     # 1. Load the sheet.
     jobs_rows, state, prev_counts = store.load()
-    # Lost State with Jobs rows still present is not a first run: no repeat summary.
-    first_run = not state and not jobs_rows
+    # First run until a job has reached the Jobs tab: earlier unverified-only runs don't count,
+    # and lost State with Jobs rows still present is not a first run (no repeat summary).
+    first_run = not jobs_rows and not any(st.tab == "jobs" for st in state.values())
     log.info("loaded %d Jobs rows, %d state keys (first run: %s)", len(jobs_rows), len(state), first_run)
 
     expected = _expected_jobs_rows(state)

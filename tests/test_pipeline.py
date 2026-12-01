@@ -523,3 +523,16 @@ def test_search_without_key_reports_error_and_runs_ats(settings):
     assert [r["Key"] for r in store.jobs_rows] == ["lever:acme:a1"]
     assert "SERPAPI_KEY not set — search skipped" in rep.errors
     assert n.health and "SERPAPI_KEY not set — search skipped" in n.health[0]
+
+
+def test_first_run_with_only_unverified_keeps_summary_for_first_main_jobs(settings):
+    store = FakeStore()
+    n1 = FakeNotifier()
+    do_run(settings, store, n1, lever=[THREE_PLUS])
+    assert store.jobs_rows == [] and len(store.unverified_rows) == 1
+    assert n1.total == 0
+
+    n2 = FakeNotifier()
+    rep = do_run(settings, store, n2, lever=[THREE_PLUS, HIGH], beta=[LOW])
+    assert n2.jobs == [] and len(n2.summaries) == 1
+    assert n2.summaries[0][1] == 2 and rep.alerted == 2
