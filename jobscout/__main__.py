@@ -20,7 +20,6 @@ log = logging.getLogger("jobscout")
 SETTINGS_PATH = Path("config/settings.yaml")
 COMPANIES_PATH = Path("config/companies.yaml")
 RUN_ENV = ["GOOGLE_SERVICE_ACCOUNT_JSON", "SHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
-SEARCH_ENV = ["SERPAPI_KEY"]
 USER_AGENT = "Mozilla/5.0 (compatible; JobScout/1.0)"
 
 
@@ -149,7 +148,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     load_dotenv(Path.cwd() / ".env", override=False)
-    required = (RUN_ENV + (SEARCH_ENV if args.search else [])) if args.command == "run" else []
+    # SERPAPI_KEY is optional even with --search: without it the run still does the ATS feeds
+    # and reports the skipped search in the health message.
+    required = RUN_ENV if args.command == "run" else []
     missing = _missing(required)
     if missing:
         print(f"Missing environment variables: {', '.join(missing)}\n"

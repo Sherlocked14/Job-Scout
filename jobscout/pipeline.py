@@ -120,6 +120,7 @@ def run(
     aggregated: list[Job] = []
     if with_search and not serpapi_key:
         log.warning("search requested but no SerpAPI key set; skipping search")
+        errors.append("SERPAPI_KEY not set — search skipped")
     if with_search and serpapi_key:
         search_ok = True
         for query in s.queries:

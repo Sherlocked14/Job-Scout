@@ -512,3 +512,14 @@ def test_search_copy_of_ats_job_with_city_and_title_drift_alerts_once(settings):
     gamma_rows = [r["Key"] for r in store.jobs_rows if r["Company"] == "Gamma"]
     assert gamma_rows == ["greenhouse:gamma:31"]
     assert [j.key for j, _ in n.jobs] == ["greenhouse:gamma:31"]
+
+
+def test_search_without_key_reports_error_and_runs_ats(settings):
+    store, n = FakeStore(), FakeNotifier()
+    with respx.mock(assert_all_called=False) as router:
+        mock_sources(router, lever=[HIGH])
+        with httpx.Client() as client:
+            rep = run(settings, COMPANIES, store, n, client, TODAY, with_search=True, serpapi_key=None)
+    assert [r["Key"] for r in store.jobs_rows] == ["lever:acme:a1"]
+    assert "SERPAPI_KEY not set — search skipped" in rep.errors
+    assert n.health and "SERPAPI_KEY not set — search skipped" in n.health[0]

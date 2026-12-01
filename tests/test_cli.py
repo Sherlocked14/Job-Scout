@@ -26,13 +26,51 @@ def test_run_missing_env_exits_2(tmp_path):
     assert "SERPAPI_KEY" not in proc.stderr
 
 
-def test_run_search_also_needs_serpapi_key(tmp_path):
+def test_run_search_does_not_require_serpapi_key(tmp_path):
     proc = subprocess.run(
         [sys.executable, "-m", "jobscout", "run", "--search"],
         cwd=tmp_path, env=_bare_env(), capture_output=True, text=True, timeout=60,
     )
-    assert proc.returncode == 2
-    assert "SERPAPI_KEY" in proc.stderr
+    assert proc.returncode == 2  # still missing the run variables
+    assert "SHEET_ID" in proc.stderr
+    assert "SERPAPI_KEY" not in proc.stderr
+
+
+def _patch_run_env(monkeypatch, tmp_path, cli, store_cls):
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    monkeypatch.setattr(cli, "SETTINGS_PATH", root / "config/settings.yaml")
+    monkeypatch.setattr(cli, "COMPANIES_PATH", root / "config/companies.yaml")
+    monkeypatch.chdir(tmp_path)  # no .env here
+    for k in cli.RUN_ENV:
+        monkeypatch.setenv(k, "x")
+    monkeypatch.delenv("SERPAPI_KEY", raising=False)
+    monkeypatch.setattr("jobscout.sheet.GSheetStore", store_cls)
+
+
+def test_search_run_without_serpapi_key_still_runs_ats(monkeypatch, tmp_path):
+    import jobscout.__main__ as cli
+    import jobscout.pipeline as pipeline
+    from jobscout.pipeline import RunReport
+
+    class Store(FakeStore):
+        def __init__(self, sheet_id, sa_json):
+            super().__init__()
+
+        def ensure_tabs(self):
+            pass
+
+    seen = {}
+
+    def fake_run(settings, companies, store, notifier, client, today, with_search, serpapi_key):
+        seen.update(with_search=with_search, serpapi_key=serpapi_key)
+        return RunReport()
+
+    _patch_run_env(monkeypatch, tmp_path, cli, Store)
+    monkeypatch.setattr(pipeline, "run", fake_run)
+    assert cli.main(["run", "--search"]) == 0
+    assert seen == {"with_search": True, "serpapi_key": None}
 
 
 def test_missing_env_reads_dotenv_from_cwd(tmp_path):
