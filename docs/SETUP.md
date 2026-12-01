@@ -86,7 +86,11 @@ before the month ends. When fewer than 20 searches are left you get a Telegram w
 Then the morning search stops working until the quota resets, but the company feeds keep running.
 To use fewer searches, delete some lines under `queries:` in `config/settings.yaml`.
 
-## 4. Telegram bot
+## 4. Telegram bot (optional)
+
+You can skip this step. Without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` the tool still runs and fills the
+sheet; alerts and health warnings are only written to the run log (GitHub → Actions → the run → its log).
+Set both later to turn alerts on. Setting only one of them is an error.
 
 1. In Telegram, search for **@BotFather** (blue tick) and open the chat.
 2. Send `/newbot`. Give it a display name (e.g. `Job Scout`), then a username ending in `bot`

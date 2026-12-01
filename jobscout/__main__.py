@@ -20,7 +20,9 @@ log = logging.getLogger("jobscout")
 
 SETTINGS_PATH = Path("config/settings.yaml")
 COMPANIES_PATH = Path("config/companies.yaml")
-RUN_ENV = ["GOOGLE_SERVICE_ACCOUNT_JSON", "SHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
+RUN_ENV = ["GOOGLE_SERVICE_ACCOUNT_JSON", "SHEET_ID"]
+# Optional: set both to get Telegram alerts, or neither to run without them (alerts only go to the log).
+TELEGRAM_ENV = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
 USER_AGENT = "Mozilla/5.0 (compatible; JobScout/1.0)"
 _SECRET_ENV = ["SERPAPI_KEY", "TELEGRAM_BOT_TOKEN"]
 _QUERY = re.compile(r"\?[^\s'\"<>]*")
@@ -115,6 +117,10 @@ def _cmd_run(args) -> int:
     with _client() as client:
         if args.dry_run:
             notifier = NullNotifier()
+        elif _missing(TELEGRAM_ENV):
+            logging.getLogger("jobscout").warning(
+                "Telegram not configured: alerts and health messages are only written to this log")
+            notifier = NullNotifier()
         else:
             notifier = TelegramNotifier(os.environ["TELEGRAM_BOT_TOKEN"],
                                         os.environ["TELEGRAM_CHAT_ID"], client)
@@ -168,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
     # and reports the skipped search in the health message.
     required = RUN_ENV if args.command == "run" else []
     missing = _missing(required)
+    if args.command == "run" and len(_missing(TELEGRAM_ENV)) == 1:  # half-configured Telegram is a mistake
+        missing += _missing(TELEGRAM_ENV)
     if missing:
         print(f"Missing environment variables: {', '.join(missing)}\n"
               "Set them in .env (local) or as GitHub Actions secrets. See docs/SETUP.md.",

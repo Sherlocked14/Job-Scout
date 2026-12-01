@@ -21,9 +21,47 @@ def test_run_missing_env_exits_2(tmp_path):
         cwd=tmp_path, env=_bare_env(), capture_output=True, text=True, timeout=60,
     )
     assert proc.returncode == 2, proc.stderr
-    for name in ("GOOGLE_SERVICE_ACCOUNT_JSON", "SHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+    for name in ("GOOGLE_SERVICE_ACCOUNT_JSON", "SHEET_ID"):
         assert name in proc.stderr
     assert "SERPAPI_KEY" not in proc.stderr
+    assert "TELEGRAM" not in proc.stderr  # Telegram is optional
+
+
+def test_half_configured_telegram_exits_2(tmp_path):
+    env = _bare_env() | {"GOOGLE_SERVICE_ACCOUNT_JSON": "{}", "SHEET_ID": "s", "TELEGRAM_BOT_TOKEN": "t"}
+    proc = subprocess.run(
+        [sys.executable, "-m", "jobscout", "run"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert proc.returncode == 2
+    assert "TELEGRAM_CHAT_ID" in proc.stderr
+
+
+def test_run_without_telegram_uses_null_notifier(monkeypatch, tmp_path):
+    import jobscout.__main__ as cli
+    import jobscout.pipeline as pipeline
+    from jobscout.alerts import NullNotifier
+    from jobscout.pipeline import RunReport
+
+    class Store(FakeStore):
+        def __init__(self, sheet_id, sa_json):
+            super().__init__()
+
+        def ensure_tabs(self):
+            pass
+
+    seen = {}
+
+    def fake_run(settings, companies, store, notifier, client, today, with_search, serpapi_key):
+        seen["notifier"] = notifier
+        return RunReport()
+
+    _patch_run_env(monkeypatch, tmp_path, cli, Store)
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN")
+    monkeypatch.delenv("TELEGRAM_CHAT_ID")
+    monkeypatch.setattr(pipeline, "run", fake_run)
+    assert cli.main(["run"]) == 0
+    assert isinstance(seen["notifier"], NullNotifier)
 
 
 def test_run_search_does_not_require_serpapi_key(tmp_path):
@@ -43,7 +81,7 @@ def _patch_run_env(monkeypatch, tmp_path, cli, store_cls):
     monkeypatch.setattr(cli, "SETTINGS_PATH", root / "config/settings.yaml")
     monkeypatch.setattr(cli, "COMPANIES_PATH", root / "config/companies.yaml")
     monkeypatch.chdir(tmp_path)  # no .env here
-    for k in cli.RUN_ENV:
+    for k in [*cli.RUN_ENV, *cli.TELEGRAM_ENV]:
         monkeypatch.setenv(k, "x")
     monkeypatch.delenv("SERPAPI_KEY", raising=False)
     monkeypatch.setattr("jobscout.sheet.GSheetStore", store_cls)
@@ -190,7 +228,7 @@ def test_dry_run_on_fresh_sheet_exits_with_hint(monkeypatch, capsys):
             raise AssertionError("must not load a sheet without tabs")
 
     monkeypatch.setattr("jobscout.sheet.GSheetStore", Fresh)
-    for k in cli.RUN_ENV:
+    for k in [*cli.RUN_ENV, *cli.TELEGRAM_ENV]:
         monkeypatch.setenv(k, "x")
     assert cli.main(["run", "--dry-run"]) == 1
     assert "no Job Scout tabs yet" in capsys.readouterr().err
