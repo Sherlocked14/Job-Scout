@@ -19,8 +19,8 @@ def _request_json(client: httpx.Client, method: str, url: str, source: str, **kw
         raise SourceError(f"{source}: invalid JSON from {url}: {e}") from e
 
 
-def get_json(client: httpx.Client, url: str, source: str) -> Any:
-    return _request_json(client, "GET", url, source)
+def get_json(client: httpx.Client, url: str, source: str, **kwargs: Any) -> Any:
+    return _request_json(client, "GET", url, source, **kwargs)
 
 
 def post_json(client: httpx.Client, url: str, payload: Any, source: str) -> Any:

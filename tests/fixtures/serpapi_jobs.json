@@ -1,0 +1,27 @@
+{
+  "search_metadata": {"status": "Success"},
+  "jobs_results": [
+    {
+      "title": "Senior Android Engineer",
+      "company_name": "Acme Labs",
+      "location": "Bengaluru, Karnataka, India",
+      "description": "Build Android apps with Kotlin.",
+      "job_id": "abc123",
+      "share_link": "https://www.google.com/search?q=jobs&htidocid=abc123",
+      "apply_options": [
+        {"title": "LinkedIn", "link": "https://in.linkedin.com/jobs/view/1"},
+        {"title": "Naukri", "link": "https://www.naukri.com/job/2"}
+      ],
+      "detected_extensions": {"posted_at": "3 days ago", "work_from_home": true, "salary": "₹30–40 LPA"}
+    },
+    {
+      "title": "iOS Developer",
+      "company_name": "Beta Corp",
+      "location": "Anywhere",
+      "description": "Swift.",
+      "job_id": "def456",
+      "share_link": "https://www.google.com/search?q=jobs&htidocid=def456",
+      "detected_extensions": {"posted_at": "30+ days ago"}
+    }
+  ]
+}
