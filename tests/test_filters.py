@@ -97,3 +97,22 @@ def test_no_exp_with_seniority_title_unverified(settings):
 def test_no_exp_junior_marker_main(settings):
     j = job(title="Junior Lead Flutter Developer", description="")
     assert experience_bucket(j, settings) == ("main", None)
+
+
+# ---------------------------------------------------------------- final review: I3
+
+@pytest.mark.parametrize("title", [
+    "Software Engineer II, Android", "Android Engineer III", "SDE2 - Android", "Mobile Engineer 2",
+    "iOS Engineer (L4)", "Head of Mobile", "Android Developer Intern", "Flutter Developer Internship",
+    "Director, Mobile Engineering", "VP Mobile", "Vice President - iOS", "Principal Android Engineer",
+])
+def test_level_markers_dropped(title, settings):
+    assert prefilter(job(title=title), settings) == "seniority"
+
+
+@pytest.mark.parametrize("title", [
+    "SDE-1 Android", "SDE I - Flutter", "Software Engineer I, Android", "Flutter Developer",
+    "iOS Engineer", "Android Developer (2023 batch)",
+])
+def test_entry_level_titles_kept(title, settings):
+    assert prefilter(job(title=title), settings) is None

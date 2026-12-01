@@ -9,7 +9,7 @@ serpapi_location: "Bengaluru, Karnataka, India"
 city_keywords: [bangalore, bengaluru]
 remote_keywords: [remote, work from home, wfh, anywhere in india]
 role_keywords: [flutter, android, ios, mobile, kotlin, swift, react native]
-seniority_blocklist: [senior, "sr.", "sr ", lead, staff, principal, manager, architect, sde-2, sde ii, sde-ii, sde 2, sde-3, sde iii, sde 3]
+seniority_blocklist: [senior, "sr.", "sr ", lead, staff, principal, manager, architect, head, director, vp, vice president, intern, internship, sde-2, sde ii, sde-ii, sde 2, sde-3, sde iii, sde 3]
 junior_title_markers: [sde-1, sde 1, sde-i, sde i, junior, associate]
 title_stack_keywords: [flutter, dart, kotlin, compose, swift, android, ios]
 desc_stack_keywords: [flutter, dart, kotlin, jetpack compose, swift, swiftui]

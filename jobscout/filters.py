@@ -8,6 +8,12 @@ Bucket = Literal["main", "unverified", "drop"]
 
 MIN_TOP_LPA = 15
 
+# Level markers the word blocklist can't express: "Engineer II", "SDE2", "(L4)".
+_LEVEL = re.compile(
+    r"\b(?:engineer|developer|sde)[\s-]*(?:ii|iii|iv|2|3|4)\b|\bsde ?[2-4]\b|\bl[4-7]\b",
+    re.IGNORECASE,
+)
+
 
 def _has_keyword(text: str, keywords: list[str]) -> bool:
     """Case-insensitive whole-word match; 'sr.'/'sr ' mean the word 'sr' + optional period."""
@@ -22,6 +28,10 @@ def _has_keyword(text: str, keywords: list[str]) -> bool:
         if re.search(pattern, text, re.IGNORECASE):
             return True
     return False
+
+
+def has_seniority(title: str, s: Settings) -> bool:
+    return _has_keyword(title, s.seniority_blocklist) or bool(_LEVEL.search(title))
 
 
 def _location_ok(job: Job, s: Settings) -> bool:
@@ -44,7 +54,7 @@ def prefilter(job: Job, s: Settings) -> str | None:
         return "location"
     if not _has_keyword(job.title, s.role_keywords):
         return "role"
-    if _has_keyword(job.title, s.seniority_blocklist):
+    if has_seniority(job.title, s):
         return "seniority"
     if job.pay is not None and job.pay.max_lpa < MIN_TOP_LPA:
         return "pay"
