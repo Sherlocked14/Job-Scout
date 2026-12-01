@@ -22,6 +22,10 @@ from jobscout.models import ExpRange, PayRange
     ("0-2 years", ExpRange(min=0, max=2)),
     ("We ship fast.", None),
     ("15+ years in business. We want 2-4 years of Flutter", ExpRange(min=2, max=4)),
+    ("6 months probation. You need 5+ years of experience", ExpRange(min=5, max=None)),
+    ("3 months notice period. 1-3 years experience", ExpRange(min=1, max=3)),
+    ("12 month bond. Minimum 2 years in Android", ExpRange(min=2, max=None)),
+    ("2 years of experience. Help mentor 1 year juniors", ExpRange(min=2, max=None)),
 ])
 def test_parse_experience(text, expected):
     assert parse_experience(text) == expected

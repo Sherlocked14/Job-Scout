@@ -14,6 +14,12 @@ _EXP = re.compile(
 )
 # Experience figures at or above this are company-age boasts ("15+ years in business").
 _MAX_PLAUSIBLE_YEARS = 15
+# Durations next to these words are not experience asks ("6 months probation").
+_NOT_EXP = re.compile(r"\b(?:probation|notice|contract|bond|internship|intern|warranty|tenure)\b", re.I)
+_NOT_EXP_WINDOW = 25
+_EXP_CUE = re.compile(r"\b(?:experience|exp|minimum|at least)\b|\bmin\.", re.I)
+_EXP_CUE_WINDOW = 40
+_SENTENCE_END = re.compile(r"[.;!?](?:\s|$)|\n")
 
 _LPA = re.compile(
     rf"(?P<a>{_NUM})\s*(?:{_SEP}\s*(?P<b>{_NUM}))?\s*(?:lpa|lakhs?|lacs?)\b", re.I
@@ -46,15 +52,29 @@ def html_to_text(html_str: str) -> str:
     return _WS.sub(" ", html.unescape(_TAG.sub(" ", html_str))).strip()
 
 
+def _near(text: str, m: re.Match, pattern: re.Pattern, width: int) -> bool:
+    """pattern within `width` chars of the match, without crossing a sentence end."""
+    before = _SENTENCE_END.split(text[max(0, m.start() - width):m.start()])[-1]
+    after = _SENTENCE_END.split(text[m.end():m.end() + width])[0]
+    return bool(pattern.search(before) or pattern.search(after))
+
+
 def parse_experience(text: str) -> ExpRange | None:
+    preferred: list[ExpRange] = []
+    others: list[ExpRange] = []
     for m in _EXP.finditer(text):
         lo = float(m["a"])
         hi = float(m["b"]) if m["b"] else None
         if m["unit"].lower().startswith("month"):
             lo, hi = lo / 12, hi / 12 if hi is not None else None
-        if lo >= _MAX_PLAUSIBLE_YEARS:
+        if lo >= _MAX_PLAUSIBLE_YEARS or _near(text, m, _NOT_EXP, _NOT_EXP_WINDOW):
             continue
-        return ExpRange(min=lo, max=hi)
+        exp = ExpRange(min=lo, max=hi)
+        (preferred if _near(text, m, _EXP_CUE, _EXP_CUE_WINDOW) else others).append(exp)
+    # The largest ask wins: understating a senior role is the costly mistake.
+    pool = preferred or others
+    if pool:
+        return max(pool, key=lambda e: e.min)
     if re.search(r"\bfreshers?\b", text, re.I):
         return ExpRange(min=0, max=1)
     return None
