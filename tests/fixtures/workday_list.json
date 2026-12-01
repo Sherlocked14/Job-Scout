@@ -1,0 +1,29 @@
+{
+ "total": 25,
+ "jobPostings": [
+  {
+   "title": "Senior Android Engineer",
+   "externalPath": "/job/Bengaluru/Android-Engineer_R1",
+   "locationsText": "Bengaluru",
+   "postedOn": "Posted 3 Days Ago"
+  },
+  {
+   "title": "Accountant",
+   "externalPath": "/job/Pune/Accountant_R2",
+   "locationsText": "Bengaluru",
+   "postedOn": "Posted 3 Days Ago"
+  },
+  {
+   "title": "iOS Developer",
+   "externalPath": "/job/Bengaluru/iOS-Developer_R3",
+   "locationsText": "Bengaluru",
+   "postedOn": "Posted 3 Days Ago"
+  },
+  {
+   "title": "Biosciences Lead",
+   "externalPath": "/job/Pune/Bios_R4",
+   "locationsText": "Bengaluru",
+   "postedOn": "Posted 3 Days Ago"
+  }
+ ]
+}

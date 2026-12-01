@@ -1,0 +1,24 @@
+{
+ "R1": {
+  "jobPostingInfo": {
+   "title": "Senior Android Engineer",
+   "jobReqId": "R1",
+   "jobDescription": "<p>Build <b>Kotlin</b> apps. 3-5 years.</p>",
+   "location": "Bengaluru",
+   "externalUrl": "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Bengaluru/R1",
+   "startDate": "2026-11-20",
+   "remote": false
+  }
+ },
+ "R3": {
+  "jobPostingInfo": {
+   "title": "iOS Developer",
+   "jobReqId": "R3",
+   "jobDescription": "<p>Build <b>Kotlin</b> apps. 3-5 years.</p>",
+   "location": "Bengaluru",
+   "externalUrl": null,
+   "startDate": null,
+   "remote": false
+  }
+ }
+}

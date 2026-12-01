@@ -19,6 +19,17 @@ def get_json(client: httpx.Client, url: str, source: str) -> Any:
         raise SourceError(f"{source}: invalid JSON from {url}: {e}") from e
 
 
+def post_json(client: httpx.Client, url: str, payload: Any, source: str) -> Any:
+    try:
+        resp = client.post(url, json=payload, timeout=TIMEOUT)
+        resp.raise_for_status()
+        return resp.json()
+    except httpx.HTTPError as e:
+        raise SourceError(f"{source}: request failed for {url}: {e}") from e
+    except ValueError as e:
+        raise SourceError(f"{source}: invalid JSON from {url}: {e}") from e
+
+
 def parse_iso_date(value: str | None) -> date | None:
     if not value:
         return None
