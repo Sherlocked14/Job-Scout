@@ -1,0 +1,11 @@
+[
+ {"id": "aaaa-1111", "text": "Flutter Engineer", "categories": {"location": "Bengaluru"},
+  "workplaceType": "remote", "hostedUrl": "https://jobs.lever.co/acme/aaaa-1111", "createdAt": 1763632500000,
+  "descriptionPlain": "Build Flutter apps.", "additionalPlain": "Great perks.",
+  "lists": [{"text": "Requirements", "content": "<li>3 years Dart</li><li>Flutter</li>"}],
+  "salaryRange": {"min": 3000000, "max": 4500000, "currency": "INR", "interval": "per-year-salary"}},
+ {"id": "bbbb-2222", "text": "Data Analyst", "categories": {"location": "Berlin"},
+  "workplaceType": "onsite", "hostedUrl": "https://jobs.lever.co/acme/bbbb-2222", "createdAt": 1763000000000,
+  "descriptionPlain": "Analyse data.", "additionalPlain": "",
+  "lists": [], "salaryRange": {"min": 5000, "max": 6000, "currency": "EUR", "interval": "per-month-salary"}}
+]

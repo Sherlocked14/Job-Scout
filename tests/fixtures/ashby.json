@@ -1,0 +1,10 @@
+{"jobs": [
+ {"id": "c1c1-0001", "title": "Mobile Engineer (Flutter)", "location": "Bengaluru, India", "isRemote": true,
+  "jobUrl": "https://jobs.ashbyhq.com/acme/c1c1-0001", "publishedAt": "2026-11-22T08:00:00.000+00:00",
+  "descriptionPlain": "Ship Flutter apps.",
+  "compensation": {"compensationTierSummary": "INR 25L - 40L",
+   "summaryComponents": [{"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "INR", "minValue": 2500000, "maxValue": 4000000}]}},
+ {"id": "c1c1-0002", "title": "Account Executive", "location": "New York", "isRemote": false,
+  "jobUrl": "https://jobs.ashbyhq.com/acme/c1c1-0002", "publishedAt": "2026-11-01T08:00:00.000+00:00",
+  "descriptionPlain": "Sell things."}
+]}

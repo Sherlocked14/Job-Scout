@@ -1,0 +1,10 @@
+{"jobs": [
+ {"id": 4012345, "title": "Senior Flutter Developer", "location": {"name": "Bengaluru, India"},
+  "absolute_url": "https://boards.greenhouse.io/acme/jobs/4012345",
+  "first_published": "2026-11-20T10:15:00-05:00", "updated_at": "2026-11-25T09:00:00-05:00",
+  "content": "&lt;p&gt;Build apps with &lt;b&gt;Flutter&lt;/b&gt;.&lt;/p&gt;&lt;p&gt;Compensation: INR 30 - 45 LPA&lt;/p&gt;"},
+ {"id": 4012346, "title": "Backend Engineer", "location": {"name": "London, UK"},
+  "absolute_url": "https://boards.greenhouse.io/acme/jobs/4012346",
+  "updated_at": "2026-11-18T09:00:00-05:00",
+  "content": "&lt;p&gt;Write Go services.&lt;/p&gt;"}
+]}
