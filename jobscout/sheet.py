@@ -175,6 +175,18 @@ def _state_values(state: dict[str, StateRow]) -> list[list]:
     ]
 
 
+def _rewrite(ws, values: list[list]) -> None:
+    """Write first, then trim leftovers: a failed write never empties the tab."""
+    n = len(values)
+    width = max(len(r) for r in values)
+    if ws.row_count < n:
+        ws.resize(rows=n)
+    ws.update(values, "A1")
+    if ws.row_count >= n + 1:
+        last_col = rowcol_to_a1(1, width).rstrip("0123456789")
+        ws.batch_clear([f"A{n + 1}:{last_col}"])
+
+
 def _truthy(v) -> bool:
     return str(v).strip().upper() == "TRUE"
 
@@ -202,7 +214,7 @@ class GSheetStore:
             if name == "Jobs":
                 col = JOBS_COLUMNS.index("Status")
                 requests.append({"setDataValidation": {
-                    "range": {"sheetId": ws.id, "startRowIndex": 1, "endRowIndex": 5000,
+                    "range": {"sheetId": ws.id, "startRowIndex": 1,
                               "startColumnIndex": col, "endColumnIndex": col + 1},
                     "rule": {"condition": {"type": "ONE_OF_LIST",
                                            "values": [{"userEnteredValue": s} for s in STATUSES]},
@@ -253,6 +265,9 @@ class GSheetStore:
             ws.batch_update(cells, value_input_option="USER_ENTERED")
 
         if update.jobs_appends:
+            needed = len(values) + len(update.jobs_appends)
+            if ws.row_count < needed:
+                ws.add_rows(needed - ws.row_count)
             ws.append_rows([_row_values(r, headers) for r in update.jobs_appends],
                            value_input_option="USER_ENTERED")
 
@@ -260,22 +275,17 @@ class GSheetStore:
         if "Score" in col and total > 2:
             ws.sort((col["Score"], "des"), range=f"A2:{rowcol_to_a1(total, len(headers))}")
 
-        unv = self._tab("Unverified")
-        unv.clear()
-        unv.update([UNVERIFIED_COLUMNS] + [_row_values(r, UNVERIFIED_COLUMNS)
-                                          for r in update.unverified_rows], "A1")
+        _rewrite(self._tab("Unverified"), [UNVERIFIED_COLUMNS] + [
+            _row_values(r, UNVERIFIED_COLUMNS) for r in update.unverified_rows])
         self.save_state(update.state)
 
     def save_state(self, state: dict[str, StateRow]) -> None:
-        ws = self._tab("State")
-        ws.clear()
-        ws.update(_state_values(state), "A1")
+        _rewrite(self._tab("State"), _state_values(state))
 
     def save_sources(self, counts: dict[str, int]) -> None:
-        ws = self._tab("Sources")
         today = date.today().isoformat()
-        ws.clear()
-        ws.update([SOURCES_COLUMNS] + [[s, n, today] for s, n in counts.items()], "A1")
+        _rewrite(self._tab("Sources"),
+                 [SOURCES_COLUMNS] + [[s, n, today] for s, n in counts.items()])
 
     def append_run(self, row: dict) -> None:
         self._tab("Runs").append_rows([_row_values(row, RUNS_COLUMNS)],

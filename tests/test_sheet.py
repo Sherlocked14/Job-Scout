@@ -166,9 +166,22 @@ def test_row_present_but_state_missing_is_recorded_alerted():
 # ---- adapter against a fake worksheet ----
 
 class FakeWS:
-    def __init__(self, values):
+    def __init__(self, values, row_count=1000, fail_update=False):
         self.values = values
         self.calls = []
+        self.row_count = row_count
+        self.fail_update = fail_update
+
+    def resize(self, rows=None, cols=None):
+        self.calls.append(("resize", rows))
+        self.row_count = rows
+
+    def add_rows(self, n):
+        self.calls.append(("add_rows", n))
+        self.row_count += n
+
+    def batch_clear(self, ranges):
+        self.calls.append(("batch_clear", ranges))
 
     def get_all_values(self):
         return self.values
@@ -186,6 +199,8 @@ class FakeWS:
         self.calls.append(("clear",))
 
     def update(self, values, range_name=None, **kw):
+        if self.fail_update:
+            raise RuntimeError("boom")
         self.calls.append(("update", values, range_name))
 
 
@@ -226,11 +241,68 @@ def test_apply_rewrites_unverified_and_state():
     store = make_store(jobs, Unverified=unv, State=state)
     up = plan_update([], {}, [], [job(key="u1", reason="r")], set(), TODAY)
     store.apply(up)
-    assert unv.calls[0] == ("clear",)
-    assert unv.calls[1][1][0] == UNVERIFIED_COLUMNS
-    assert unv.calls[1][1][1][-1] == "u1"
-    assert state.calls[0] == ("clear",)
-    assert state.calls[1][1][1] == ["u1", "2026-12-02", "FALSE", "FALSE", "unverified"]
+    assert [c[0] for c in unv.calls] == ["update", "batch_clear"]
+    assert unv.calls[0][1][0] == UNVERIFIED_COLUMNS
+    assert unv.calls[0][1][1][-1] == "u1"
+    assert unv.calls[1][1] == ["A3:L"]
+    assert [c[0] for c in state.calls] == ["update", "batch_clear"]
+    assert state.calls[0][1][1] == ["u1", "2026-12-02", "FALSE", "FALSE", "unverified"]
+    assert state.calls[1][1] == ["A3:E"]
+
+
+def test_failed_state_write_never_clears():
+    state = FakeWS([], fail_update=True)
+    store = make_store(FakeWS([JOBS_COLUMNS]), State=state)
+    try:
+        store.save_state({"k1": st("k1", hidden=True)})
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("expected failure")
+    assert state.calls == []  # no clear/batch_clear before or after the failed write
+
+
+def test_small_grids_are_resized_before_write():
+    state = FakeWS([], row_count=2)
+    store = make_store(FakeWS([JOBS_COLUMNS]), State=state)
+    store.save_state({f"k{i}": st(f"k{i}") for i in range(5)})
+    assert state.calls[0] == ("resize", 6)
+    assert state.calls[1][0] == "update"
+
+
+def test_jobs_grid_grows_for_appends():
+    headers = ["Key", "Score", "Status"]
+    ws = FakeWS([headers, ["k1", "70", "New"]], row_count=2)
+    store = make_store(ws, State=FakeWS([]), Unverified=FakeWS([]))
+    up = plan_update([dict(zip(headers, ws.values[1]))], {"k1": st("k1")},
+                     [job(key="k1"), job(key="k2"), job(key="k3")], [], set(), TODAY)
+    store.apply(up)
+    kinds = [c[0] for c in ws.calls]
+    assert ("add_rows", 2) in ws.calls
+    assert kinds.index("add_rows") < kinds.index("append_rows")
+
+
+def test_status_validation_range_is_unbounded_and_fits_grid():
+    class Sheet:
+        def __init__(self):
+            self.requests = []
+            self.created = []
+
+        def add_worksheet(self, title, rows, cols):
+            self.created.append((title, rows))
+            return type("W", (), {"id": len(self.created), "update": lambda s, *a, **k: None})()
+
+        def batch_update(self, body):
+            self.requests += body["requests"]
+
+    store = GSheetStore.__new__(GSheetStore)
+    store._sh, store._ws = Sheet(), {}
+    store.ensure_tabs()
+    dv = [r["setDataValidation"] for r in store._sh.requests if "setDataValidation" in r][0]
+    assert "endRowIndex" not in dv["range"] and dv["range"]["startRowIndex"] == 1
+    assert dv["rule"]["condition"]["type"] == "ONE_OF_LIST"
+    hidden = [r for r in store._sh.requests if "updateSheetProperties" in r]
+    assert len(hidden) == 2
 
 
 def test_load_parses_state_and_sources():
