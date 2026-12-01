@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class SourceError(Exception):
@@ -71,3 +71,13 @@ class Settings(BaseModel):
     ats_host_domains: list[str]
     closed_phrases: list[str]
     quota_warn_below: int
+
+    @field_validator("weights")
+    @classmethod
+    def _check_weights(cls, v: dict[str, int]) -> dict[str, int]:
+        expected = {"pay", "exp", "stack", "fresh", "company"}
+        if set(v) != expected:
+            raise ValueError(f"weights keys must be exactly {sorted(expected)}, got {sorted(v)}")
+        if sum(v.values()) != 100:
+            raise ValueError(f"weights must sum to 100, got {sum(v.values())}")
+        return v

@@ -23,6 +23,8 @@ job_board_domains:
   - indeed.com
   - glassdoor.com
   - foundit.in
+  - foundit.com
+  - apna.co
   - monster.com
   - shine.com
   - timesjobs.com
