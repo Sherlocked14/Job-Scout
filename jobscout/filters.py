@@ -1,0 +1,68 @@
+import re
+from typing import Literal
+
+from jobscout.extract import parse_experience
+from jobscout.models import Job, Settings
+
+Bucket = Literal["main", "unverified", "drop"]
+
+MIN_TOP_LPA = 15
+
+
+def _has_keyword(text: str, keywords: list[str]) -> bool:
+    """Case-insensitive whole-word match; 'sr.'/'sr ' mean the word 'sr' + optional period."""
+    for kw in keywords:
+        kw = kw.strip().lower()
+        if not kw:
+            continue
+        if kw in ("sr", "sr."):
+            pattern = r"(?<!\w)sr(?!\w)"
+        else:
+            pattern = rf"(?<!\w){re.escape(kw)}(?!\w)"
+        if re.search(pattern, text, re.IGNORECASE):
+            return True
+    return False
+
+
+def _location_ok(job: Job, s: Settings) -> bool:
+    loc = job.location
+    if _has_keyword(loc, s.city_keywords):
+        return True
+    remote = (
+        job.is_remote
+        or _has_keyword(loc, s.remote_keywords)
+        or _has_keyword(job.title, s.remote_keywords)
+    )
+    if not remote:
+        return False
+    return not loc.strip() or _has_keyword(loc, ["india", "anywhere"])
+
+
+def prefilter(job: Job, s: Settings) -> str | None:
+    """Return a drop reason, or None to keep."""
+    if not _location_ok(job, s):
+        return "location"
+    if not _has_keyword(job.title, s.role_keywords):
+        return "role"
+    if _has_keyword(job.title, s.seniority_blocklist):
+        return "seniority"
+    if job.pay is not None and job.pay.max_lpa < MIN_TOP_LPA:
+        return "pay"
+    return None
+
+
+def experience_bucket(job: Job, s: Settings) -> tuple[Bucket, str | None]:
+    """Bucket a verified job by the experience in its description; sets job.exp."""
+    job.exp = parse_experience(job.description)
+    exp = job.exp
+    if exp is None:
+        if _has_keyword(job.title, s.junior_title_markers) or not _has_keyword(
+            job.title, s.seniority_blocklist
+        ):
+            return "main", None
+        return "unverified", "no experience stated"
+    if exp.min >= 4:
+        return "drop", "asks 4+ yrs"
+    if exp.min >= 3:
+        return "unverified", "asks 3+ yrs"
+    return "main", None
