@@ -10,6 +10,7 @@ from jobscout.verify import (
     check_page,
     is_allowed_link,
     is_still_open,
+    page_status,
     verify_aggregated,
 )
 
@@ -61,7 +62,7 @@ def test_build_ats_index_groups_by_normalized_company():
 
 def test_path1_returns_ats_job_key(client, settings):
     ats = ats_job()
-    agg = job(title="Flutter Developer - Mobile")
+    agg = job(title="Flutter  Developer.")
     out = verify_aggregated(agg, build_ats_index([ats]), COMPANIES, client, settings)
     assert out.key == "greenhouse:acme:42"
     assert out.url == ats.url
@@ -175,8 +176,11 @@ def test_redirect_to_specific_page_ok(client, settings):
     ("https://notacme.com/x", False),
     ("https://careers.acme.com/x", True),
     ("https://acme.com/x", True),
-    ("https://boards.greenhouse.io/other/1", True),
-    ("https://x.darwinbox.in/1", True),
+    ("https://boards.greenhouse.io/other/1", False),
+    ("https://boards.greenhouse.io/acme/jobs/1", True),
+    ("https://jobs.lever.co/acme", True),
+    ("https://acme.darwinbox.in/1", True),
+    ("https://other.darwinbox.in/1", False),
     ("https://notgreenhouse.io/1", False),
     ("not a url", False),
 ])
@@ -212,3 +216,110 @@ def test_is_still_open_page_verified_rechecks_page(client, settings):
     assert is_still_open(key, url, set(), set(), client, settings) is True
     respx.get(url).respond(200, html=page(extra="This job is closed"))
     assert is_still_open(key, url, set(), set(), client, settings) is False
+
+
+@pytest.mark.parametrize("company,url", [
+    ("Box", "https://www.dropbox.com/jobs/1"),
+    ("Uber", "https://careers.uberconference.com/jobs/1"),
+    ("Meta", "https://jobs.metamask.io/openings/1"),
+])
+def test_label_rule_rejects_substring_matches(company, url, settings):
+    assert not is_allowed_link(url, company, {}, settings)
+
+
+def test_label_rule_accepts_hyphen_prefix(settings):
+    assert is_allowed_link("https://zenlabs-careers.io/1", "Zenlabs", {}, settings)
+    assert is_allowed_link("https://zenlabs.io/1", "Zenlabs", {}, settings)
+
+
+@respx.mock
+def test_redirect_to_job_board_fails(client, settings):
+    start = "https://careers.acme.com/jobs/1"
+    respx.get(start).respond(302, headers={"Location": "https://www.linkedin.com/jobs/view/123"})
+    respx.get("https://www.linkedin.com/jobs/view/123").respond(200, html=page())
+    out = verify_aggregated(job(apply_links=[start]), {}, COMPANIES, client, settings)
+    assert out.verified is False and out.verified_url is None
+    assert page_status(client, start, "Flutter Developer", settings) == "closed"
+
+
+@respx.mock
+def test_redirect_via_job_board_hop_fails(client, settings):
+    start = "https://careers.acme.com/jobs/1"
+    respx.get(start).respond(302, headers={"Location": "https://www.naukri.com/x/y"})
+    respx.get("https://www.naukri.com/x/y").respond(302, headers={"Location": "https://careers.acme.com/jobs/9/flutter"})
+    respx.get("https://careers.acme.com/jobs/9/flutter").respond(200, html=page())
+    assert page_status(client, start, "Flutter Developer", settings) == "closed"
+
+
+@respx.mock
+def test_redirect_to_other_company_domain_fails(client, settings):
+    start = "https://careers.acme.com/jobs/1"
+    respx.get(start).respond(302, headers={"Location": "https://careers.rival.com/jobs/1/flutter"})
+    respx.get("https://careers.rival.com/jobs/1/flutter").respond(200, html=page())
+    out = verify_aggregated(job(apply_links=[start]), {}, COMPANIES, client, settings)
+    assert out.verified is False
+
+
+@respx.mock
+def test_redirect_within_company_domain_verifies(client, settings):
+    start = "https://careers.acme.com/jobs/1"
+    respx.get(start).respond(302, headers={"Location": "https://jobs.acme.com/jobs/1/flutter"})
+    respx.get("https://jobs.acme.com/jobs/1/flutter").respond(200, html=page())
+    out = verify_aggregated(job(apply_links=[start]), {}, COMPANIES, client, settings)
+    assert out.verified is True
+
+
+@respx.mock
+def test_page_status_503_timeout_410(client, settings):
+    respx.get("https://a.acme.com/jobs/1/x").respond(503)
+    respx.get("https://b.acme.com/jobs/1/x").mock(side_effect=httpx.ReadTimeout("slow"))
+    respx.get("https://c.acme.com/jobs/1/x").respond(410)
+    t = "Flutter Developer"
+    assert page_status(client, "https://a.acme.com/jobs/1/x", t, settings) == "unknown"
+    assert page_status(client, "https://b.acme.com/jobs/1/x", t, settings) == "unknown"
+    assert page_status(client, "https://c.acme.com/jobs/1/x", t, settings) == "closed"
+    key = "acme|flutter developer|bengaluru"
+    assert is_still_open(key, "https://a.acme.com/jobs/1/x", set(), set(), client, settings) is None
+    assert is_still_open(key, "https://b.acme.com/jobs/1/x", set(), set(), client, settings) is None
+    assert is_still_open(key, "https://c.acme.com/jobs/1/x", set(), set(), client, settings) is False
+
+
+def test_is_still_open_empty_verified_url_is_unknown(client, settings):
+    assert is_still_open("acme|flutter developer|bengaluru", "", set(), set(), client, settings) is None
+
+
+@respx.mock
+def test_title_only_in_similar_jobs_not_verified(client, settings):
+    url = "https://careers.acme.com/jobs/5/backend"
+    body = (
+        "<html><head><title>Backend Engineer - Acme</title></head><body>"
+        "<h1>Backend Engineer</h1><ul><li>Similar jobs</li><li>Flutter Developer</li></ul></body></html>"
+    )
+    respx.get(url).respond(200, html=body)
+    assert check_page(client, url, "Flutter Developer", settings) is False
+    assert verify_aggregated(job(apply_links=[url]), {}, COMPANIES, client, settings).verified is False
+
+
+@respx.mock
+def test_title_match_via_jsonld_and_og(client, settings):
+    u1, u2 = "https://careers.acme.com/jobs/1/a", "https://careers.acme.com/jobs/2/b"
+    respx.get(u1).respond(200, html=(
+        '<html><head><script type="application/ld+json">'
+        '{"@type": "JobPosting", "title": "Flutter Developer"}</script></head><body>Generic</body></html>'))
+    respx.get(u2).respond(200, html=(
+        '<html><head><meta property="og:title" content="Flutter Developer"></head><body>Generic</body></html>'))
+    assert check_page(client, u1, "Flutter Developer", settings) is True
+    assert check_page(client, u2, "Flutter Developer", settings) is True
+
+
+def test_path1_short_title_does_not_match(client, settings):
+    ats = ats_job(title="Senior Flutter Developer")
+    out = verify_aggregated(job(title="Developer"), build_ats_index([ats]), COMPANIES, client, settings)
+    assert out.verified is False
+
+
+def test_path1_case_different_title_matches_and_best_wins(client, settings):
+    weak = ats_job(key="greenhouse:acme:1", title="Flutter Developer II")
+    exact = ats_job(key="greenhouse:acme:2", title="FLUTTER DEVELOPER")
+    out = verify_aggregated(job(), build_ats_index([weak, exact]), COMPANIES, client, settings)
+    assert out.key == "greenhouse:acme:2"

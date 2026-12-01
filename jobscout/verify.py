@@ -1,3 +1,6 @@
+import json
+from html.parser import HTMLParser
+from typing import Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -12,6 +15,7 @@ _UA = (
 )
 _ATS_PREFIXES = ("greenhouse:", "lever:", "ashby:", "workday:")
 _MIN_NAME_LEN = 3
+PageStatus = Literal["open", "closed", "unknown"]
 
 
 def build_ats_index(jobs: list[Job]) -> dict[str, list[Job]]:
@@ -32,31 +36,136 @@ def _host_matches(host: str, domains: list[str]) -> bool:
     return any(host == d or host.endswith("." + d) for d in domains)
 
 
-def _fetch_live_text(client: httpx.Client, url: str, title: str, s: Settings) -> str | None:
-    """Page text if the URL is a live, specific page matching the title; else None."""
+class _TitleParser(HTMLParser):
+    """Collects title-bearing text: <title>, <h1>, og:title, JSON-LD JobPosting.title."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.titles: list[str] = []
+        self._open: str | None = None
+        self._buf: list[str] = []
+        self._ld = False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("title", "h1"):
+            self._open, self._buf = tag, []
+        elif tag == "meta" and (a.get("property") or a.get("name")) == "og:title":
+            if a.get("content"):
+                self.titles.append(a["content"])
+        elif tag == "script" and "ld+json" in (a.get("type") or ""):
+            self._ld, self._buf = True, []
+
+    def handle_data(self, data):
+        if self._open or self._ld:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == self._open:
+            text = "".join(self._buf).strip()
+            if text:
+                self.titles.append(text)
+            self._open = None
+        elif tag == "script" and self._ld:
+            self._ld = False
+            try:
+                self._collect_ld(json.loads("".join(self._buf)))
+            except ValueError:
+                pass
+
+    def _collect_ld(self, node) -> None:
+        if isinstance(node, list):
+            for n in node:
+                self._collect_ld(n)
+        elif isinstance(node, dict):
+            kind = node.get("@type")
+            kinds = kind if isinstance(kind, list) else [kind]
+            if "JobPosting" in kinds and isinstance(node.get("title"), str):
+                self.titles.append(node["title"])
+            self._collect_ld(node.get("@graph"))
+
+
+def _title_matches(html_str: str, text: str, title: str) -> bool:
+    parser = _TitleParser()
+    try:
+        parser.feed(html_str)
+        parser.close()
+    except Exception:
+        pass
+    want = normalize_title(title)
+    candidates = [normalize_title(c) for c in parser.titles] or [normalize_title(text)]
+    return any(fuzz.partial_ratio(want, c) >= 90 for c in candidates if c)
+
+
+def _evaluate(
+    client: httpx.Client,
+    url: str,
+    title: str,
+    s: Settings,
+    company: str | None,
+    companies: dict[str, Company] | None,
+) -> tuple[PageStatus, str]:
     try:
         resp = client.get(
             url, follow_redirects=True, timeout=15, headers={"User-Agent": _UA}
         )
-        if resp.status_code != 200:
-            return None
-        if str(resp.url) != url:
-            segments = [p for p in resp.url.path.split("/") if p]
-            if len(segments) < 2:
-                return None
-        text = html_to_text(resp.text)
+        code = resp.status_code
+        if code in (404, 410):
+            return "closed", ""
+        if code != 200:
+            return "unknown", ""  # 5xx, 403, 429...: transient or blocked, not proof of closure
+        hops = [*resp.history, resp]
+        for hop in hops:
+            host = (hop.url.host or "").lower()
+            if not host or _host_matches(host, s.job_board_domains):
+                return "closed", ""
+        if resp.history:
+            final = str(resp.url)
+            if len([p for p in resp.url.path.split("/") if p]) < 2:
+                return "closed", ""
+            if company is not None:
+                if not is_allowed_link(final, company, companies or {}, s):
+                    return "closed", ""
+            elif (resp.url.host or "").lower() != (httpx.URL(url).host or "").lower():
+                return "closed", ""
+        raw = resp.text
+        text = html_to_text(raw)
     except Exception:
-        return None
-    if fuzz.partial_ratio(normalize_title(title), normalize_title(text)) < 90:
-        return None
+        return "unknown", ""
+    if not _title_matches(raw, text, title):
+        return "closed", ""
     lowered = text.lower()
     if any(p.lower() in lowered for p in s.closed_phrases):
-        return None
-    return text
+        return "closed", ""
+    return "open", text
 
 
-def check_page(client: httpx.Client, url: str, title: str, s: Settings) -> bool:
-    return _fetch_live_text(client, url, title, s) is not None
+def page_status(
+    client: httpx.Client,
+    url: str,
+    title: str,
+    s: Settings,
+    *,
+    company: str | None = None,
+    companies: dict[str, Company] | None = None,
+) -> PageStatus:
+    return _evaluate(client, url, title, s, company, companies)[0]
+
+
+def check_page(
+    client: httpx.Client,
+    url: str,
+    title: str,
+    s: Settings,
+    *,
+    company: str | None = None,
+    companies: dict[str, Company] | None = None,
+) -> bool:
+    return page_status(client, url, title, s, company=company, companies=companies) == "open"
+
+
+def _label_matches(label: str, squashed: str) -> bool:
+    return label == squashed or label.startswith(squashed + "-")
 
 
 def is_allowed_link(
@@ -68,16 +177,20 @@ def is_allowed_link(
     host = host.lower()
     if _host_matches(host, s.job_board_domains):
         return False
-    if _host_matches(host, s.ats_host_domains):
-        return True
     name = normalize_company(company)
+    squashed = name.replace(" ", "")
+    name_ok = len(squashed) >= _MIN_NAME_LEN
+    if _host_matches(host, s.ats_host_domains):
+        if not name_ok:
+            return False
+        first = next((p for p in urlparse(url).path.split("/") if p), "").lower()
+        return any(_label_matches(l, squashed) for l in [*host.split("."), first] if l)
     known = companies.get(name)
     if known is not None:
         return _host_matches(host, [d.lower() for d in known.domains])
-    squashed = name.replace(" ", "")
-    if len(squashed) < _MIN_NAME_LEN:
+    if not name_ok:
         return False
-    return any(squashed in label for label in host.split("."))
+    return any(_label_matches(label, squashed) for label in host.split("."))
 
 
 def _city(location: str) -> str:
@@ -96,16 +209,21 @@ def verify_aggregated(
     client: httpx.Client,
     s: Settings,
 ) -> Job:
-    # Path 1: the same posting exists in a company ATS feed.
+    # Path 1: the same posting exists in a company ATS feed (best title match wins).
+    want = normalize_title(job.title)
+    best, best_score = None, 0.0
     for cand in index.get(normalize_company(job.company), []):
-        if fuzz.token_set_ratio(job.title, cand.title) >= 85 and _same_place(job, cand):
-            return cand.model_copy(update={"verified": True})
+        score = fuzz.token_sort_ratio(want, normalize_title(cand.title))
+        if score >= 85 and score > best_score and _same_place(job, cand):
+            best, best_score = cand, score
+    if best is not None:
+        return best.model_copy(update={"verified": True})
     # Path 2: an apply link on the company's own (or hosted-ATS) site shows the job live.
     for link in job.apply_links:
         if not is_allowed_link(link, job.company, companies, s):
             continue
-        text = _fetch_live_text(client, link, job.title, s)
-        if text is not None:
+        status, text = _evaluate(client, link, job.title, s, job.company, companies)
+        if status == "open":
             return job.model_copy(
                 update={"verified": True, "verified_url": link, "description": text}
             )
@@ -119,12 +237,18 @@ def is_still_open(
     ats_sources_ok: set[str],
     client: httpx.Client,
     s: Settings,
+    companies: dict[str, Company] | None = None,
 ) -> bool | None:
     if key.startswith(_ATS_PREFIXES):
         source, company, _ = key.split(":", 2)
         if f"{source}:{company}" not in ats_sources_ok:
             return None
         return key in ats_keys_seen
+    if not verified_url:
+        return None
     parts = key.split("|")
-    title = parts[1] if len(parts) > 1 else ""
-    return check_page(client, verified_url, title, s)
+    status = page_status(
+        client, verified_url, parts[1] if len(parts) > 1 else "", s,
+        company=parts[0], companies=companies,
+    )
+    return None if status == "unknown" else status == "open"
