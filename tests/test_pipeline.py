@@ -365,3 +365,87 @@ def test_run_row_shape(settings):
     datetime.fromisoformat(row["time"])
     assert json.loads(row["per_source"]) == {"lever:acme": 1, "greenhouse:beta": 1, "greenhouse:gamma": 0}
     assert row["errors"] == ""
+
+
+# ---------------------------------------------------------------- review fix round 1
+
+def test_feed_outage_does_not_realert_via_search(settings):
+    store = FakeStore()
+    do_run(settings, store, FakeNotifier(), lever=[HIGH])  # first run: summary, alerted
+    assert store.state["lever:acme:a1"].alerted
+
+    def extra(router):
+        router.get("https://jobs.lever.co/acme/a1").respond(
+            200, html="<html><title>Flutter Developer SDE-1</title><body>Apply now</body></html>")
+
+    n = FakeNotifier()
+    dup = serp_job(company="Acme", title="Flutter Developer SDE-1", link="https://jobs.lever.co/acme/a1")
+    rep = do_run(settings, store, n, search=True, lever=500, serp={"jobs_results": [dup]}, extra=extra)
+    assert n.jobs == [] and n.summaries == []
+    assert [r["Key"] for r in store.jobs_rows] == ["lever:acme:a1"]
+    assert store.row("lever:acme:a1")["Closed on site"] == ""
+    assert [r["Reason"] for r in store.unverified_rows] == ["company feed unavailable this run"]
+    assert rep.new == 0
+
+
+def test_search_copy_of_prefiltered_ats_job_is_dropped(settings):
+    low_pay = lever_post("a9", "Flutter Developer SDE-1")
+    low_pay["salaryRange"] = {"min": 500_000, "max": 800_000, "currency": "INR",
+                              "interval": "per-year-salary"}  # prefilter drops: pay
+    store = FakeStore()
+    do_run(settings, store, FakeNotifier(), beta=[LOW])
+    n = FakeNotifier()
+    dup = serp_job(company="Acme", title="Flutter Developer SDE-1",
+                   link="https://www.linkedin.com/jobs/view/1", salary=None)
+    rep = do_run(settings, store, n, search=True, beta=[LOW], lever=[low_pay],
+                 serp={"jobs_results": [dup]})
+    assert store.unverified_rows == [] and rep.new == 0 and n.jobs == []
+    assert [r["Key"] for r in store.jobs_rows] == ["greenhouse:beta:11"]
+
+
+def test_empty_feed_does_not_close_jobs(settings):
+    key = "lever:acme:a1"
+    store = FakeStore(
+        jobs_rows=[{"Key": key, "Status": "New", "Closed on site": "", "Verified URL": "https://x"}],
+        state={key: StateRow(key, TODAY, True, False, "jobs")},
+        counts={"lever:acme": 3},
+    )
+    n = FakeNotifier()
+    rep = do_run(settings, store, n, lever=[])
+    assert store.row(key)["Status"] == "New" and store.row(key)["Closed on site"] == ""
+    assert "lever:acme returned 0 jobs (had 3)" in rep.errors and len(n.health) == 1
+
+
+def test_lost_state_with_jobs_rows_is_not_first_run(settings):
+    key = "lever:acme:a1"
+    store = FakeStore(jobs_rows=[{"Key": key, "Status": "Applied", "Closed on site": "",
+                                  "Verified URL": "https://jobs.lever.co/acme/a1"}])
+    n = FakeNotifier()
+    do_run(settings, store, n, lever=[HIGH, HIGH2])
+    assert n.summaries == []
+    assert [j.key for j, _ in n.jobs] == ["lever:acme:a2"]  # only the genuinely new one
+    assert store.state[key].alerted is True
+
+
+def test_unexpected_fetcher_exception_does_not_stop_run(settings, monkeypatch):
+    import jobscout.pipeline as pipeline
+
+    real = pipeline.fetch_company
+
+    def flaky(client, company, fx):
+        if company.name == "Beta":
+            raise KeyError("jobs")
+        return real(client, company, fx)
+
+    def bad_search(*a, **k):
+        raise TypeError("bad shape")
+
+    monkeypatch.setattr(pipeline, "fetch_company", flaky)
+    monkeypatch.setattr(pipeline.google_jobs, "search", bad_search)
+    store, n = FakeStore(), FakeNotifier()
+    rep = do_run(settings, store, n, search=True, lever=[HIGH], serp={"jobs_results": []})
+    assert [r["Key"] for r in store.jobs_rows] == ["lever:acme:a1"]
+    assert len(n.health) == 1
+    assert any("greenhouse:beta" in p and "KeyError" in p for p in n.health[0])
+    assert any("google_jobs" in p and "TypeError" in p for p in n.health[0])
+    assert "greenhouse:beta" not in rep.per_source and "google_jobs" not in rep.per_source

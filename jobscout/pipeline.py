@@ -68,7 +68,8 @@ def run(
 
     # 1. Load the sheet.
     jobs_rows, state, prev_counts = store.load()
-    first_run = not state
+    # Lost State with Jobs rows still present is not a first run: no repeat summary.
+    first_run = not state and not jobs_rows
     log.info("loaded %d Jobs rows, %d state keys (first run: %s)", len(jobs_rows), len(state), first_run)
 
     expected = _expected_jobs_rows(state)
@@ -97,11 +98,20 @@ def run(
             errors.append(str(e))
             failed_sources.add(src)
             continue
-        ats_sources_ok.add(src)
+        except Exception as e:  # a fetcher bug must not abort the run
+            log.exception("source %s failed unexpectedly", src)
+            errors.append(f"{src}: unexpected {type(e).__name__}: {e}")
+            failed_sources.add(src)
+            continue
         ats_keys_seen.update(j.key for j in fetched)
         report.per_source[src] = len(fetched)
         ats_jobs.extend(fetched)
         log.info("%s: %d jobs", src, len(fetched))
+        if not fetched and prev_counts.get(src, 0) > 0:
+            # A feed that suddenly went empty is suspect: closure of its jobs stays unknown.
+            log.warning("%s returned 0 jobs (had %d); not closing its jobs", src, prev_counts[src])
+            continue
+        ats_sources_ok.add(src)
 
     # 3. Search.
     aggregated: list[Job] = []
@@ -117,6 +127,12 @@ def run(
                 errors.append(str(e))
                 search_ok = False
                 break
+            except Exception as e:  # a parser bug must not abort the run
+                log.exception("search failed unexpectedly, skipping remaining queries")
+                msg = str(e).replace(serpapi_key, "REDACTED")
+                errors.append(f"{SEARCH_SOURCE}: unexpected {type(e).__name__}: {msg}")
+                search_ok = False
+                break
         if search_ok:
             report.per_source[SEARCH_SOURCE] = len(aggregated)
         else:
@@ -126,6 +142,10 @@ def run(
             errors.append(f"SerpAPI searches left: {left}")
         log.info("google_jobs: %d results, quota left %s", len(aggregated), left)
 
+    # Path 1 matches against every fetched ATS job, so a search copy of a job that
+    # prefilter dropped is recognised and dropped too.
+    index = build_ats_index(ats_jobs)
+
     # 4. Prefilter.
     ats_jobs = [j for j in ats_jobs if prefilter(j, s) is None]
     aggregated = [j for j in aggregated if prefilter(j, s) is None]
@@ -134,17 +154,25 @@ def run(
     verified: dict[str, Job] = {}
     for j in ats_jobs:
         verified.setdefault(j.key, j)
-    index = build_ats_index(list(verified.values()))
     agg_by_key: dict[str, Job] = {}
     for j in aggregated:
         agg_by_key.setdefault(j.key, j)
+    # With its feed down, a known company's search copy can't be tied to its ATS key;
+    # verifying it under the aggregated key would duplicate an existing row and re-alert.
+    feed_down = {normalize_company(c.name) for c in companies if _source_key(c) in failed_sources}
     unverified: list[Job] = []
     for j in agg_by_key.values():
+        if normalize_company(j.company) in feed_down:
+            unverified.append(j.model_copy(update={"reason": "company feed unavailable this run"}))
+            continue
         v = verify_aggregated(j, index, by_norm, client, s)
-        if v.verified:
-            verified.setdefault(v.key, v)  # an ATS match collapses into the ATS entry
-        else:
+        if not v.verified:
             unverified.append(v)
+        elif v.key in ats_keys_seen:
+            # Path 1: collapses into the ATS entry, or is dropped with it by prefilter.
+            continue
+        else:
+            verified.setdefault(v.key, v)
 
     # 6. Experience buckets.
     main: list[Job] = []
