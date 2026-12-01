@@ -449,3 +449,41 @@ def test_unexpected_fetcher_exception_does_not_stop_run(settings, monkeypatch):
     assert any("greenhouse:beta" in p and "KeyError" in p for p in n.health[0])
     assert any("google_jobs" in p and "TypeError" in p for p in n.health[0])
     assert "greenhouse:beta" not in rep.per_source and "google_jobs" not in rep.per_source
+
+
+# ---------------------------------------------------------------- review fix round 2
+
+def test_empty_feed_two_runs_does_not_close_jobs(settings):
+    key = "lever:acme:a1"
+    store = FakeStore(
+        jobs_rows=[{"Key": key, "Status": "New", "Closed on site": "", "Verified URL": "https://x"}],
+        state={key: StateRow(key, TODAY, True, False, "jobs")},
+        counts={"lever:acme": 3},
+    )
+    for _ in range(2):
+        n = FakeNotifier()
+        rep = do_run(settings, store, n, lever=[])
+        assert store.row(key)["Status"] == "New" and store.row(key)["Closed on site"] == ""
+        assert "lever:acme returned 0 jobs (had 3)" in rep.errors and len(n.health) == 1
+        assert store.counts["lever:acme"] == 3 and rep.per_source["lever:acme"] == 0
+
+    do_run(settings, store, FakeNotifier(), lever=[HIGH2])  # feed back: count resets
+    assert store.counts["lever:acme"] == 1
+    assert store.row(key)["Status"] == "Closed"  # now a healthy feed really lacks it
+
+
+def test_empty_feed_search_copy_not_realerted(settings):
+    store = FakeStore()
+    do_run(settings, store, FakeNotifier(), lever=[HIGH])  # first run: alerted, last_count 1
+
+    def extra(router):
+        router.get("https://jobs.lever.co/acme/a1").respond(
+            200, html="<html><title>Flutter Developer SDE-1</title><body>Apply now</body></html>")
+
+    n = FakeNotifier()
+    dup = serp_job(company="Acme", title="Flutter Developer SDE-1", link="https://jobs.lever.co/acme/a1")
+    rep = do_run(settings, store, n, search=True, lever=[], serp={"jobs_results": [dup]}, extra=extra)
+    assert n.jobs == [] and rep.new == 0
+    assert [r["Key"] for r in store.jobs_rows] == ["lever:acme:a1"]
+    assert store.row("lever:acme:a1")["Closed on site"] == ""
+    assert [r["Reason"] for r in store.unverified_rows] == ["company feed unavailable this run"]

@@ -108,8 +108,11 @@ def run(
         ats_jobs.extend(fetched)
         log.info("%s: %d jobs", src, len(fetched))
         if not fetched and prev_counts.get(src, 0) > 0:
-            # A feed that suddenly went empty is suspect: closure of its jobs stays unknown.
-            log.warning("%s returned 0 jobs (had %d); not closing its jobs", src, prev_counts[src])
+            # A feed that suddenly went empty is suspect: treat it as failed for the rest of
+            # the run (closure unknown, search copies not re-verified, last good count kept)
+            # until it returns jobs again. per_source keeps the 0 for the health line.
+            log.warning("%s returned 0 jobs (had %d); treating as failed", src, prev_counts[src])
+            failed_sources.add(src)
             continue
         ats_sources_ok.add(src)
 
