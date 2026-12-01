@@ -187,7 +187,7 @@ class FakeWS:
         return self.values
 
     def batch_update(self, data, **kw):
-        self.calls.append(("batch_update", data))
+        self.calls.append(("batch_update", data, kw))
 
     def append_rows(self, rows, **kw):
         self.calls.append(("append_rows", rows))
@@ -201,7 +201,7 @@ class FakeWS:
     def update(self, values, range_name=None, **kw):
         if self.fail_update:
             raise RuntimeError("boom")
-        self.calls.append(("update", values, range_name))
+        self.calls.append(("update", values, range_name, kw))
 
 
 def make_store(jobs_ws, **others):
@@ -221,7 +221,9 @@ def test_apply_batches_updates_by_header_and_keeps_owner_columns():
     )
     store.apply(up)
     kinds = [c[0] for c in ws.calls]
-    assert kinds == ["batch_update", "append_rows", "sort"]
+    assert kinds == ["batch_update", "update", "sort"]
+    assert ws.calls[0][2] == {"value_input_option": "RAW"}
+    assert ws.calls[1][2] == "A3" and ws.calls[1][3] == {"value_input_option": "RAW"}
     updates = {u["range"]: u["values"] for u in ws.calls[0][1]}
     assert updates["D2"] == [[90]]  # Score column
     assert updates["G2"] == [["Flutter Developer"]]
@@ -279,7 +281,23 @@ def test_jobs_grid_grows_for_appends():
     store.apply(up)
     kinds = [c[0] for c in ws.calls]
     assert ("add_rows", 2) in ws.calls
-    assert kinds.index("add_rows") < kinds.index("append_rows")
+    assert kinds.index("add_rows") < kinds.index("update")
+
+
+def test_appends_go_below_last_row_never_into_a_blank_row():
+    headers = ["Key", "Score", "Status"]
+    ws = FakeWS([headers, ["k1", "70", "Applied"], ["", "", ""], ["k2", "60", "New"]])
+    store = make_store(ws, State=FakeWS([]), Unverified=FakeWS([]))
+    rows = [dict(zip(headers, r)) for r in ws.values[1:] if r[0]]
+    up = plan_update(rows, {"k1": st("k1"), "k2": st("k2")},
+                     [job(key="k3", title="=IMPORTXML(\"x\")")], [], set(), TODAY)
+    store.apply(up)
+    writes = [c for c in ws.calls if c[0] == "update"]
+    assert len(writes) == 1
+    values, rng, kw = writes[0][1], writes[0][2], writes[0][3]
+    assert rng == "A5" and kw == {"value_input_option": "RAW"}
+    assert values[0][headers.index("Key")] == "k3"
+    assert not any(c[0] == "append_rows" for c in ws.calls)
 
 
 def test_status_validation_range_is_unbounded_and_fits_grid():

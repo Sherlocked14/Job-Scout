@@ -265,14 +265,16 @@ class GSheetStore:
                 if name in col:
                     cells.append({"range": rowcol_to_a1(r, col[name]), "values": [[v]]})
         if cells:
-            ws.batch_update(cells, value_input_option="USER_ENTERED")
+            ws.batch_update(cells, value_input_option="RAW")
 
         if update.jobs_appends:
             needed = len(values) + len(update.jobs_appends)
             if ws.row_count < needed:
                 ws.add_rows(needed - ws.row_count)
-            ws.append_rows([_row_values(r, headers) for r in update.jobs_appends],
-                           value_input_option="USER_ENTERED")
+            # Explicit range below the last raw row: append_rows would fill the first blank
+            # row (an owner-cleared one) and overwrite rows under it. RAW: no formulas.
+            ws.update([_row_values(r, headers) for r in update.jobs_appends],
+                      f"A{len(values) + 1}", value_input_option="RAW")
 
         total = len(values) + len(update.jobs_appends)
         if "Score" in col and total > 2:
