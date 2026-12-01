@@ -1,0 +1,164 @@
+"""Command line: `python -m jobscout run [--search] [--dry-run]` and `check-companies`."""
+
+import argparse
+import logging
+import os
+import sys
+from datetime import date
+from pathlib import Path
+
+import httpx
+from dotenv import load_dotenv
+
+from jobscout.config import load_companies, load_settings
+from jobscout.filters import _has_keyword
+from jobscout.models import Company, Settings
+from jobscout.sources import fetch_company
+
+log = logging.getLogger("jobscout")
+
+SETTINGS_PATH = Path("config/settings.yaml")
+COMPANIES_PATH = Path("config/companies.yaml")
+RUN_ENV = ["GOOGLE_SERVICE_ACCOUNT_JSON", "SHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
+SEARCH_ENV = ["SERPAPI_KEY"]
+USER_AGENT = "Mozilla/5.0 (compatible; JobScout/1.0)"
+
+
+class DryRunStore:
+    """Reads the real sheet but prints what a run would write instead of writing it."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def load(self):
+        return self._inner.load()
+
+    def apply(self, update) -> None:
+        print(f"\n=== DRY RUN: Jobs tab — {len(update.jobs_appends)} new, "
+              f"{len(update.jobs_updates)} updated; Unverified tab — "
+              f"{len(update.unverified_rows)} unverified ===")
+        for row in sorted(update.jobs_appends, key=lambda r: -int(r.get("Score") or 0)):
+            print(f"  + [{row.get('Score')}] {row.get('Company')} — {row.get('Title')} "
+                  f"({row.get('Location', '')}) {row.get('Verified URL', '')}")
+        for key, changes in update.jobs_updates.items():
+            print(f"  ~ {key}: {', '.join(f'{k}={v}' for k, v in changes.items())}")
+        for row in update.unverified_rows:
+            print(f"  ? [{row.get('Score')}] {row.get('Company')} — {row.get('Title')} "
+                  f"({row.get('Reason', '')})")
+
+    def save_state(self, state) -> None:
+        print(f"=== DRY RUN: State tab would hold {len(state)} keys ===")
+
+    def save_sources(self, counts) -> None:
+        print("=== DRY RUN: Sources tab would hold ===")
+        for src, n in sorted(counts.items()):
+            print(f"  {src}: {n}")
+
+    def append_run(self, row) -> None:
+        print(f"=== DRY RUN: Runs tab would get {row} ===")
+
+
+def _missing(names: list[str]) -> list[str]:
+    return [n for n in names if not os.environ.get(n, "").strip()]
+
+
+def _client() -> httpx.Client:
+    return httpx.Client(timeout=20, follow_redirects=False, headers={"User-Agent": USER_AGENT})
+
+
+def check_companies(settings: Settings, companies: list[Company], client) -> int:
+    """Fetch every company feed and print a health table; 1 if any feed errored."""
+    rows: list[tuple[str, str, str, str, str]] = []
+    errors = 0
+    for c in companies:
+        if c.ats == "none":
+            rows.append((c.name, c.ats, "none", "-", "-"))
+            continue
+        try:
+            jobs = fetch_company(client, c, settings.fx_to_inr)
+        except Exception as e:  # report every kind of failure per company
+            errors += 1
+            rows.append((c.name, c.ats, f"ERROR {type(e).__name__}: {str(e)[:120]}", "-", "-"))
+            continue
+        mobile = sum(1 for j in jobs if _has_keyword(j.title, settings.role_keywords))
+        rows.append((c.name, c.ats, "ok", str(len(jobs)), str(mobile)))
+
+    header = ("name", "ats", "status", "total jobs", "mobile jobs")
+    w_name = max(len(header[0]), *(len(r[0]) for r in rows)) if rows else len(header[0])
+    w_ats = max(len(header[1]), *(len(r[1]) for r in rows)) if rows else len(header[1])
+    fmt = f"{{:<{w_name}}} | {{:<{w_ats}}} | {{:>10}} | {{:>11}} | {{}}"
+    print(fmt.format(header[0], header[1], header[3], header[4], header[2]))
+    for name, ats, status, total, mobile in rows:
+        print(fmt.format(name, ats, total, mobile, status))
+    ok = sum(1 for r in rows if r[2] == "ok")
+    none = sum(1 for r in rows if r[2] == "none")
+    print(f"\n{len(rows)} companies: {ok} ok, {errors} errors, {none} without a feed (ats: none)")
+    return 1 if errors else 0
+
+
+def _cmd_run(args) -> int:
+    from jobscout.alerts import NullNotifier, TelegramNotifier
+    from jobscout.pipeline import run
+    from jobscout.sheet import GSheetStore
+
+    settings = load_settings(SETTINGS_PATH)
+    companies = load_companies(COMPANIES_PATH)
+    with _client() as client:
+        real = GSheetStore(os.environ["SHEET_ID"], os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+        if args.dry_run:
+            store = DryRunStore(real)
+            notifier = NullNotifier()
+        else:
+            real.ensure_tabs()
+            store = real
+            notifier = TelegramNotifier(os.environ["TELEGRAM_BOT_TOKEN"],
+                                        os.environ["TELEGRAM_CHAT_ID"], client)
+        report = run(settings, companies, store, notifier, client, date.today(),
+                     with_search=args.search, serpapi_key=os.environ.get("SERPAPI_KEY") or None)
+    print("\n=== Run report ===")
+    print("Jobs per source:")
+    for src, n in sorted(report.per_source.items()):
+        print(f"  {src}: {n}")
+    print(f"New: {report.new}  Verified: {report.verified}  Alerted: {report.alerted}")
+    if report.errors:
+        print("Problems:")
+        for e in report.errors:
+            print(f"  - {e}")
+    return 0
+
+
+def _cmd_check(args) -> int:
+    settings = load_settings(SETTINGS_PATH)
+    companies = load_companies(COMPANIES_PATH)
+    with _client() as client:
+        return check_companies(settings, companies, client)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m jobscout", description="Job Scout")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_run = sub.add_parser("run", help="find, verify and record jobs, then alert")
+    p_run.add_argument("--search", action="store_true", help="also run the SerpAPI Google Jobs search")
+    p_run.add_argument("--dry-run", action="store_true",
+                       help="read the sheet but print the planned update; no writes, no Telegram")
+    sub.add_parser("check-companies", help="fetch every company feed and print a health table")
+    args = parser.parse_args(argv)
+
+    load_dotenv(Path.cwd() / ".env", override=False)
+    required = (RUN_ENV + (SEARCH_ENV if args.search else [])) if args.command == "run" else []
+    missing = _missing(required)
+    if missing:
+        print(f"Missing environment variables: {', '.join(missing)}\n"
+              "Set them in .env (local) or as GitHub Actions secrets. See docs/SETUP.md.",
+              file=sys.stderr)
+        return 2
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # request lines would echo the bot token
+    if args.command == "run":
+        return _cmd_run(args)
+    return _cmd_check(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

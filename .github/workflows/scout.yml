@@ -1,0 +1,48 @@
+name: Job Scout
+
+on:
+  schedule:
+    - cron: "30 3 * * *"   # 09:00 IST: ATS feeds + Google Jobs search
+    - cron: "30 12 * * *"  # 18:00 IST: ATS feeds only
+  workflow_dispatch:
+    inputs:
+      search:
+        description: "Also run the Google Jobs search (uses SerpAPI quota)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scout
+  cancel-in-progress: false
+
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: pip install .
+
+      - name: Run Job Scout
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEARCH: ${{ github.event.schedule == '30 3 * * *' || inputs.search }}
+        run: |
+          if [ "$SEARCH" = "true" ]; then
+            python -m jobscout run --search
+          else
+            python -m jobscout run
+          fi
