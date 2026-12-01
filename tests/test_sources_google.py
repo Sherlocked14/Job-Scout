@@ -105,3 +105,15 @@ def test_no_results_error_returns_empty(msg):
         respx.get(SEARCH).respond(200, json={"error": msg})
         with httpx.Client() as c:
             assert _search(c) == []
+
+
+def test_search_uses_long_timeout():
+    import httpx
+    import respx
+
+    from jobscout.sources import google_jobs
+
+    with respx.mock:
+        route = respx.get("https://serpapi.com/search.json").respond(200, json={"jobs_results": []})
+        google_jobs.search(httpx.Client(), "q", "k", "Bengaluru", {})
+        assert route.calls.last.request.extensions["timeout"]["read"] == google_jobs.SEARCH_TIMEOUT == 75.0

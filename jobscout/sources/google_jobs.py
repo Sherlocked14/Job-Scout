@@ -8,6 +8,7 @@ from jobscout.models import Job, SourceError
 from jobscout.sources._http import get_json
 
 SOURCE = "google_jobs"
+SEARCH_TIMEOUT = 75.0
 SEARCH_URL = "https://serpapi.com/search.json"
 ACCOUNT_URL = "https://serpapi.com/account.json"
 
@@ -23,7 +24,8 @@ def _redact(text: str, api_key: str) -> str:
 
 def _get(client: httpx.Client, url: str, api_key: str, params: dict[str, str]) -> dict:
     try:
-        data = get_json(client, url, SOURCE, params={**params, "api_key": api_key})
+        # SerpAPI scrapes Google live; a search often takes 20-40 s, so allow longer than the feeds.
+        data = get_json(client, url, SOURCE, params={**params, "api_key": api_key}, timeout=SEARCH_TIMEOUT)
     except SourceError as e:
         raise SourceError(_redact(str(e), api_key)) from None
     if not isinstance(data, dict):

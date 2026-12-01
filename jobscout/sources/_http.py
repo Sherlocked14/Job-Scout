@@ -9,8 +9,9 @@ TIMEOUT = 20.0
 
 
 def _request_json(client: httpx.Client, method: str, url: str, source: str, **kwargs: Any) -> Any:
+    kwargs.setdefault("timeout", TIMEOUT)
     try:
-        resp = client.request(method, url, timeout=TIMEOUT, **kwargs)
+        resp = client.request(method, url, **kwargs)
         resp.raise_for_status()
         return resp.json()
     except httpx.HTTPError as e:
