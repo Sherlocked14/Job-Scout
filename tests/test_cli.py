@@ -202,3 +202,68 @@ def test_gsheetstore_missing_tabs():
     store = object.__new__(GSheetStore)
     store._ws = {"Jobs": object(), "Runs": object()}
     assert store.missing_tabs() == ["Unverified", "State", "Sources"]
+
+
+def test_pipeline_crash_sends_redacted_health_then_raises(monkeypatch, tmp_path):
+    import pytest
+
+    import jobscout.__main__ as cli
+
+    class Broken(FakeStore):
+        def __init__(self, sheet_id, sa_json):
+            super().__init__()
+
+        def ensure_tabs(self):
+            pass
+
+        def load(self):
+            raise RuntimeError("load failed: https://api.test/x?key=serp-secret-123 bot tok-secret-456")
+
+    sent = []
+
+    class Notifier:
+        def __init__(self, token, chat_id, client):
+            pass
+
+        def send_health(self, problems):
+            sent.append(list(problems))
+
+    _patch_run_env(monkeypatch, tmp_path, cli, Broken)
+    monkeypatch.setenv("SERPAPI_KEY", "serp-secret-123")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "tok-secret-456")
+    monkeypatch.setattr("jobscout.alerts.TelegramNotifier", Notifier)
+    with pytest.raises(RuntimeError):
+        cli.main(["run"])
+    assert len(sent) == 1 and len(sent[0]) == 1
+    msg = sent[0][0]
+    assert msg.startswith("run crashed: RuntimeError: load failed")
+    assert "serp-secret-123" not in msg and "tok-secret-456" not in msg
+    assert "?key=" not in msg
+
+
+def test_ensure_tabs_crash_also_alerts(monkeypatch, tmp_path):
+    import pytest
+
+    import jobscout.__main__ as cli
+
+    class Broken(FakeStore):
+        def __init__(self, sheet_id, sa_json):
+            super().__init__()
+
+        def ensure_tabs(self):
+            raise PermissionError("no access")
+
+    sent = []
+
+    class Notifier:
+        def __init__(self, token, chat_id, client):
+            pass
+
+        def send_health(self, problems):
+            sent.append(list(problems))
+
+    _patch_run_env(monkeypatch, tmp_path, cli, Broken)
+    monkeypatch.setattr("jobscout.alerts.TelegramNotifier", Notifier)
+    with pytest.raises(PermissionError):
+        cli.main(["run"])
+    assert sent == [["run crashed: PermissionError: no access"]]

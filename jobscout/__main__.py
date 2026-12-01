@@ -3,6 +3,7 @@
 import argparse
 import logging
 import os
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -21,6 +22,8 @@ SETTINGS_PATH = Path("config/settings.yaml")
 COMPANIES_PATH = Path("config/companies.yaml")
 RUN_ENV = ["GOOGLE_SERVICE_ACCOUNT_JSON", "SHEET_ID", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
 USER_AGENT = "Mozilla/5.0 (compatible; JobScout/1.0)"
+_SECRET_ENV = ["SERPAPI_KEY", "TELEGRAM_BOT_TOKEN"]
+_QUERY = re.compile(r"\?[^\s'\"<>]*")
 
 
 class DryRunStore:
@@ -59,6 +62,13 @@ class DryRunStore:
 
 def _missing(names: list[str]) -> list[str]:
     return [n for n in names if not os.environ.get(n, "").strip()]
+
+
+def _redact(text: str) -> str:
+    for name in _SECRET_ENV:
+        if value := os.environ.get(name, "").strip():
+            text = text.replace(value, "REDACTED")
+    return _QUERY.sub("?REDACTED", text)
 
 
 def _client() -> httpx.Client:
@@ -103,21 +113,27 @@ def _cmd_run(args) -> int:
     settings = load_settings(SETTINGS_PATH)
     companies = load_companies(COMPANIES_PATH)
     with _client() as client:
-        real = sheet.GSheetStore(os.environ["SHEET_ID"], os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
         if args.dry_run:
-            if missing := real.missing_tabs():
-                print(f"The sheet has no Job Scout tabs yet (missing: {', '.join(missing)}). "
-                      "Run once without --dry-run to create them.", file=sys.stderr)
-                return 1
-            store = DryRunStore(real)
             notifier = NullNotifier()
         else:
-            real.ensure_tabs()
-            store = real
             notifier = TelegramNotifier(os.environ["TELEGRAM_BOT_TOKEN"],
                                         os.environ["TELEGRAM_CHAT_ID"], client)
-        report = run(settings, companies, store, notifier, client, date.today(),
-                     with_search=args.search, serpapi_key=os.environ.get("SERPAPI_KEY") or None)
+        try:
+            real = sheet.GSheetStore(os.environ["SHEET_ID"], os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+            if args.dry_run:
+                if missing := real.missing_tabs():
+                    print(f"The sheet has no Job Scout tabs yet (missing: {', '.join(missing)}). "
+                          "Run once without --dry-run to create them.", file=sys.stderr)
+                    return 1
+                store = DryRunStore(real)
+            else:
+                real.ensure_tabs()
+                store = real
+            report = run(settings, companies, store, notifier, client, date.today(),
+                         with_search=args.search, serpapi_key=os.environ.get("SERPAPI_KEY") or None)
+        except Exception as e:  # never fail silently: tell the owner, then exit non-zero
+            notifier.send_health([f"run crashed: {type(e).__name__}: {_redact(str(e))}"])
+            raise
     print("\n=== Run report ===")
     print("Jobs per source:")
     for src, n in sorted(report.per_source.items()):
