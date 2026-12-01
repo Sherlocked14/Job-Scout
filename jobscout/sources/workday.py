@@ -9,6 +9,7 @@ from jobscout.sources._http import get_json, parse_iso_date, post_json
 
 SEARCH_TEXTS = ["Flutter", "Android", "iOS", "Mobile"]
 PAGE_SIZE = 20
+MAX_PAGES = 50  # safety bound per search text
 # Keep in sync with role_keywords in settings.yaml (fetch() does not receive Settings).
 ROLE_KEYWORDS = ["flutter", "android", "ios", "mobile", "kotlin", "swift", "react native"]
 _ROLE_RE = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in ROLE_KEYWORDS) + r")\b", re.IGNORECASE)
@@ -39,19 +40,22 @@ def fetch(client: httpx.Client, company: Company, fx_to_inr: dict[str, float] | 
         postings: dict[str, dict] = {}  # externalPath -> posting, deduped across search texts
         for text in SEARCH_TEXTS:
             offset = 0
-            while True:
+            total = 0  # Workday reports the real total only on the first page
+            for page_no in range(MAX_PAGES):
                 data = post_json(
                     client,
                     f"{api}/jobs",
                     {"appliedFacets": {}, "limit": PAGE_SIZE, "offset": offset, "searchText": text},
                     "workday",
                 )
+                if page_no == 0:
+                    total = data.get("total", 0)
                 page = data.get("jobPostings") or []
                 for p in page:
                     if _ROLE_RE.search(p["title"]):
                         postings.setdefault(p["externalPath"], p)
                 offset += PAGE_SIZE
-                if not page or offset >= data.get("total", 0):
+                if not page or offset >= total:
                     break
         jobs: dict[str, Job] = {}
         for path, p in postings.items():

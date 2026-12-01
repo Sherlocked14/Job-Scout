@@ -35,7 +35,7 @@ def _mock_details(detail):
 
 def test_workday_paginates_and_fetches_details():
     lst, detail = _load("workday_list"), _load("workday_detail")
-    page2 = {"total": 25, "jobPostings": []}
+    page2 = {"total": 0, "jobPostings": []}  # real Workday reports total only on page 1
     with respx.mock:
         # total=25, limit=20 -> offsets 0 and 20 for the first search text; others return empty
         def handler(request):
@@ -68,6 +68,24 @@ def test_workday_fallback_url_and_relative_date():
     r3 = next(j for j in jobs if j.ats_id == "R3")
     assert r3.url == f"{BASE}/Careers/job/Bengaluru/iOS-Developer_R3"
     assert r3.posted_at == date.today() - timedelta(days=3)
+
+
+def test_workday_paginates_three_pages_when_later_totals_are_zero():
+    lst = _load("workday_list")
+    with respx.mock:
+        def handler(request):
+            body = json.loads(request.content)
+            if body["searchText"] != "Flutter":
+                return httpx.Response(200, json={"total": 0, "jobPostings": []})
+            if body["offset"] == 0:
+                return httpx.Response(200, json={**lst, "total": 45})
+            return httpx.Response(200, json={"total": 0, "jobPostings": lst["jobPostings"]})
+
+        post = respx.post(LIST_URL).mock(side_effect=handler)
+        _mock_details(_load("workday_detail"))
+        fetch(httpx.Client(), _co())
+        offsets = [json.loads(c.request.content)["offset"] for c in post.calls if json.loads(c.request.content)["searchText"] == "Flutter"]
+    assert offsets == [0, 20, 40]
 
 
 def test_workday_dedupes_across_search_texts():

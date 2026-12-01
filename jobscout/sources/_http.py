@@ -8,26 +8,23 @@ from jobscout.models import PayRange, SourceError
 TIMEOUT = 20.0
 
 
-def get_json(client: httpx.Client, url: str, source: str) -> Any:
+def _request_json(client: httpx.Client, method: str, url: str, source: str, **kwargs: Any) -> Any:
     try:
-        resp = client.get(url, timeout=TIMEOUT)
+        resp = client.request(method, url, timeout=TIMEOUT, **kwargs)
         resp.raise_for_status()
         return resp.json()
     except httpx.HTTPError as e:
         raise SourceError(f"{source}: request failed for {url}: {e}") from e
     except ValueError as e:
         raise SourceError(f"{source}: invalid JSON from {url}: {e}") from e
+
+
+def get_json(client: httpx.Client, url: str, source: str) -> Any:
+    return _request_json(client, "GET", url, source)
 
 
 def post_json(client: httpx.Client, url: str, payload: Any, source: str) -> Any:
-    try:
-        resp = client.post(url, json=payload, timeout=TIMEOUT)
-        resp.raise_for_status()
-        return resp.json()
-    except httpx.HTTPError as e:
-        raise SourceError(f"{source}: request failed for {url}: {e}") from e
-    except ValueError as e:
-        raise SourceError(f"{source}: invalid JSON from {url}: {e}") from e
+    return _request_json(client, "POST", url, source, json=payload)
 
 
 def parse_iso_date(value: str | None) -> date | None:
