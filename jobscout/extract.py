@@ -18,11 +18,20 @@ _MAX_PLAUSIBLE_YEARS = 15
 _LPA = re.compile(
     rf"(?P<a>{_NUM})\s*(?:{_SEP}\s*(?P<b>{_NUM}))?\s*(?:lpa|lakhs?|lacs?)\b", re.I
 )
+_MAG = r"(?:cr(?:ores?)?|l(?:akhs?|acs?)?|k|mn?|million|bn?|billion)"
 _AMOUNT = re.compile(
-    r"(?<![A-Za-z])(?P<cur>₹|rs\.?|inr|\$|usd)\s*(?P<a>\d[\d,]*(?:\.\d+)?)"
-    r"(?:\s*(?:-|–|—|to)\s*(?:₹|rs\.?|inr|\$|usd)?\s*(?P<b>\d[\d,]*(?:\.\d+)?))?",
+    r"(?<![A-Za-z])(?P<cur>₹|rs\.?|inr|\$|usd)\s*(?P<a>\d[\d,]*(?:\.\d+)?)(?:\s*(?P<ma>" + _MAG + r")\b)?"
+    r"(?:\s*(?:-|–|—|to)\s*(?:₹|rs\.?|inr|\$|usd)?\s*(?P<b>\d[\d,]*(?:\.\d+)?)"
+    r"(?:\s*(?P<mb>" + _MAG + r")\b)?)?",
     re.I,
 )
+_MULT = {"cr": 1e7, "l": 1e5, "k": 1e3, "m": 1e6, "b": 1e9}
+# Large-number suffixes that only mean salary when a pay period follows ("$50M funding" is not pay).
+_NON_SALARY_MAG = {"k", "m", "b"}
+_PERIOD = re.compile(
+    r"per\s*(?:month|annum|year)|/\s*(?:month|year)|monthly|yearly|annually|a\s+(?:month|year)", re.I
+)
+_MIN_LPA = 1.0
 _MONTHLY = re.compile(r"per\s*month|/\s*month|monthly|a\s+month", re.I)
 _CURRENCY = {"₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "$": "USD", "usd": "USD"}
 
@@ -64,11 +73,20 @@ def parse_pay(text: str, fx_to_inr: dict[str, float]) -> PayRange | None:
             if currency not in fx_to_inr:
                 continue
             rate = fx_to_inr[currency]
-        lo = float(m["a"].replace(",", ""))
-        hi = float(m["b"].replace(",", "")) if m["b"] else lo
-        if _MONTHLY.search(text[m.end():m.end() + 25]):
+        mag = (m["ma"] or m["mb"] or "").lower()
+        key = "cr" if mag.startswith("cr") else mag[:1]
+        tail = text[m.end():m.end() + 25]
+        if key in _NON_SALARY_MAG and not _PERIOD.search(tail):
+            continue
+        mult = _MULT.get(key, 1)
+        lo = float(m["a"].replace(",", "")) * mult
+        hi = float(m["b"].replace(",", "")) * mult if m["b"] else lo
+        if _MONTHLY.search(tail):
             lo, hi = lo * 12, hi * 12
-        return PayRange(min_lpa=_lakhs(lo * rate), max_lpa=_lakhs(hi * rate))
+        pay = PayRange(min_lpa=_lakhs(lo * rate), max_lpa=_lakhs(hi * rate))
+        if pay.max_lpa < _MIN_LPA:
+            continue
+        return pay
     return None
 
 

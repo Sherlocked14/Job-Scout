@@ -32,6 +32,9 @@ def test_parse_experience(text, expected):
     ("₹1,20,000 per month", PayRange(min_lpa=14.4, max_lpa=14.4)),
     ("$30,000 - $40,000 a year", PayRange(min_lpa=25.5, max_lpa=34)),
     ("Competitive salary", None),
+    ("₹18L - ₹25L", PayRange(min_lpa=18, max_lpa=25)),
+    ("Backed by $50M funding. CTC 18-24 LPA", PayRange(min_lpa=18, max_lpa=24)),
+    ("Rs. 500 fee", None),
 ])
 def test_parse_pay(text, expected):
     assert parse_pay(text, {"USD": 85}) == expected
