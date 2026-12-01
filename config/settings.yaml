@@ -1,0 +1,37 @@
+queries:
+  - Flutter developer Bangalore
+  - Android developer Kotlin SDE 1 Bangalore
+  - Mobile developer SDE-1 Bangalore
+  - iOS developer Swift Bangalore
+  - Flutter developer remote India
+  - Android developer remote India
+serpapi_location: "Bengaluru, Karnataka, India"
+city_keywords: [bangalore, bengaluru]
+remote_keywords: [remote, work from home, wfh, anywhere in india]
+role_keywords: [flutter, android, ios, mobile, kotlin, swift, react native]
+seniority_blocklist: [senior, "sr.", "sr ", lead, staff, principal, manager, architect, sde-2, sde ii, sde-ii, sde 2, sde-3, sde iii, sde 3]
+junior_title_markers: [sde-1, sde 1, sde-i, sde i, junior, associate]
+title_stack_keywords: [flutter, dart, kotlin, compose, swift, android, ios]
+desc_stack_keywords: [flutter, dart, kotlin, jetpack compose, swift, swiftui]
+weights: {pay: 30, exp: 25, stack: 20, fresh: 15, company: 10}
+alert_threshold: 70
+fx_to_inr: {USD: 85, EUR: 92, GBP: 108}
+job_board_domains:
+  - linkedin.com
+  - naukri.com
+  - instahyre.com
+  - indeed.com
+  - glassdoor.com
+  - foundit.in
+  - monster.com
+  - shine.com
+  - timesjobs.com
+  - ziprecruiter.com
+  - simplyhired.com
+  - cutshort.io
+  - wellfound.com
+  - hirist.tech
+  - iimjobs.com
+ats_host_domains: [greenhouse.io, lever.co, ashbyhq.com, myworkdayjobs.com, smartrecruiters.com, darwinbox.in, keka.com, zohorecruit.com, zohorecruit.in, freshteam.com, workable.com, recruitee.com]
+closed_phrases: [no longer accepting, position has been filled, job has expired, no longer available, this job is closed, posting has closed]
+quota_warn_below: 20

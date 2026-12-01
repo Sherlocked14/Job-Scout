@@ -1,0 +1,16 @@
+- name: Razorpay
+  ats: greenhouse
+  ats_id: razorpaysoftwareprivatelimited
+  pay_tier: A
+  type: product
+- name: CRED
+  ats: lever
+  ats_id: cred
+  pay_tier: A
+  type: product
+- name: Example Mobility
+  ats: none
+  pay_tier: B
+  type: product
+  careers_url: https://careers.example.com/jobs
+  domains: [example.com]
