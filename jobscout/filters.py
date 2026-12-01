@@ -34,6 +34,14 @@ def has_seniority(title: str, s: Settings) -> bool:
     return _has_keyword(title, s.seniority_blocklist) or bool(_LEVEL.search(title))
 
 
+def seniority_terms(title: str, s: Settings) -> set[str]:
+    """The seniority words and level markers in a title, spelled one way ('SDE-2' -> 'sde2')."""
+    terms = {re.sub(r"[^a-z0-9]", "", kw.lower()) for kw in s.seniority_blocklist
+             if _has_keyword(title, [kw])}
+    terms |= {re.sub(r"[^a-z0-9]", "", m.group().lower()) for m in _LEVEL.finditer(title)}
+    return terms
+
+
 def _location_ok(job: Job, s: Settings) -> bool:
     loc = job.location
     if _has_keyword(loc, s.city_keywords):

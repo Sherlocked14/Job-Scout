@@ -383,3 +383,27 @@ def test_feed_not_ok_still_runs_path2(client, settings):
     out = verify_aggregated(job(apply_links=[url]), {}, GH_ACME, client, settings,
                             ats_sources_ok=set())
     assert out.verified is True and out.verified_url == url
+
+
+# ---------------------------------------------------------------- final review: I4
+
+@respx.mock
+def test_longer_title_with_extra_seniority_not_verified(client, settings):
+    url = "https://careers.acme.com/jobs/10/flutter"
+    respx.get(url).respond(200, html=page("Senior Flutter Developer Lead"))
+    assert check_page(client, url, "Flutter Developer", settings) is False
+    assert verify_aggregated(job(apply_links=[url]), {}, COMPANIES, client, settings).verified is False
+
+
+@respx.mock
+def test_longer_title_with_level_marker_not_verified(client, settings):
+    url = "https://careers.acme.com/jobs/11/flutter"
+    respx.get(url).respond(200, html=page("Flutter Developer II"))
+    assert check_page(client, url, "Flutter Developer", settings) is False
+
+
+@respx.mock
+def test_seniority_in_both_titles_still_verifies(client, settings):
+    url = "https://careers.acme.com/jobs/12/flutter"
+    respx.get(url).respond(200, html=page("Senior Flutter Developer | Acme Careers"))
+    assert check_page(client, url, "Senior Flutter Developer", settings) is True

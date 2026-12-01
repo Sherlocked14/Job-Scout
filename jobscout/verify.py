@@ -7,6 +7,7 @@ import httpx
 from rapidfuzz import fuzz
 
 from jobscout.extract import html_to_text, normalize_city, normalize_company, normalize_title
+from jobscout.filters import seniority_terms
 from jobscout.models import Company, Job, Settings
 
 _UA = (
@@ -85,7 +86,7 @@ class _TitleParser(HTMLParser):
             self._collect_ld(node.get("@graph"))
 
 
-def _title_matches(html_str: str, text: str, title: str) -> bool:
+def _title_matches(html_str: str, text: str, title: str, s: Settings) -> bool:
     parser = _TitleParser()
     try:
         parser.feed(html_str)
@@ -93,7 +94,12 @@ def _title_matches(html_str: str, text: str, title: str) -> bool:
     except Exception:
         pass
     want = normalize_title(title)
-    candidates = [normalize_title(c) for c in parser.titles] or [normalize_title(text)]
+    # A page title adding seniority the wanted title lacks ("Senior ... Lead") is another job.
+    wanted_terms = seniority_terms(title, s)
+    titles = [c for c in parser.titles if not seniority_terms(c, s) - wanted_terms]
+    if parser.titles and not titles:
+        return False
+    candidates = [normalize_title(c) for c in titles] or [normalize_title(text)]
     # The wanted title must stay the needle: a shorter candidate would be searched inside it.
     return any(
         len(c) >= len(want) and fuzz.partial_ratio(want, c) >= 90 for c in candidates if c
@@ -135,7 +141,7 @@ def _evaluate(
         text = html_to_text(raw)
     except Exception:
         return "unknown", ""
-    if not _title_matches(raw, text, title):
+    if not _title_matches(raw, text, title, s):
         return "closed", ""
     lowered = text.lower()
     if any(p.lower() in lowered for p in s.closed_phrases):
