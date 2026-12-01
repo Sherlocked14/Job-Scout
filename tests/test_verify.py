@@ -346,3 +346,40 @@ def test_longer_decorated_title_verifies(client, settings):
     respx.get(url).respond(200, html=(
         "<html><head><title>Flutter Developer | Acme Careers</title></head><body>Apply</body></html>"))
     assert check_page(client, url, "Flutter Developer", settings) is True
+
+
+# ---------------------------------------------------------------- final review: C1
+
+GH_ACME = {"acme": Company(name="Acme", ats="greenhouse", ats_id="acme", pay_tier="A",
+                           type="product", domains=["acme.com"])}
+
+
+@pytest.mark.parametrize("ats_loc", [
+    "Bangalore - Hybrid", "Bengaluru (Hybrid)", "IND - Bangalore", "Hyderabad, Bangalore",
+])
+def test_path1_matches_city_spelling_variants(ats_loc, client, settings):
+    ats = ats_job(location=ats_loc)
+    agg = job(location="Bengaluru, Karnataka, India")
+    out = verify_aggregated(agg, build_ats_index([ats]), COMPANIES, client, settings)
+    assert out.verified and out.key == ats.key
+
+
+@respx.mock
+def test_healthy_feed_is_authoritative_no_path2(client, settings):
+    url = "https://boards.greenhouse.io/acme/jobs/42"
+    route = respx.get(url).respond(200, html=page("Flutter Developer Mobile Apps"))
+    agg = job(title="Flutter Developer Mobile Apps", apply_links=[url])
+    out = verify_aggregated(agg, build_ats_index([]), GH_ACME, client, settings,
+                            ats_sources_ok={"greenhouse:acme"})
+    assert out.verified is False
+    assert out.reason == "not in company feed"
+    assert not route.called
+
+
+@respx.mock
+def test_feed_not_ok_still_runs_path2(client, settings):
+    url = "https://boards.greenhouse.io/acme/jobs/42"
+    respx.get(url).respond(200, html=page())
+    out = verify_aggregated(job(apply_links=[url]), {}, GH_ACME, client, settings,
+                            ats_sources_ok=set())
+    assert out.verified is True and out.verified_url == url

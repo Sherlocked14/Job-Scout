@@ -168,7 +168,7 @@ def run(
         if normalize_company(j.company) in feed_down:
             unverified.append(j.model_copy(update={"reason": "company feed unavailable this run"}))
             continue
-        v = verify_aggregated(j, index, by_norm, client, s)
+        v = verify_aggregated(j, index, by_norm, client, s, ats_sources_ok)
         if not v.verified:
             unverified.append(v)
         elif v.key in ats_keys_seen:

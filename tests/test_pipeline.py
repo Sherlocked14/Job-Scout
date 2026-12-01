@@ -487,3 +487,28 @@ def test_empty_feed_search_copy_not_realerted(settings):
     assert [r["Key"] for r in store.jobs_rows] == ["lever:acme:a1"]
     assert store.row("lever:acme:a1")["Closed on site"] == ""
     assert [r["Reason"] for r in store.unverified_rows] == ["company feed unavailable this run"]
+
+
+# ---------------------------------------------------------------- final review
+
+def test_search_copy_of_ats_job_with_city_and_title_drift_alerts_once(settings):
+    store = FakeStore()
+    do_run(settings, store, FakeNotifier(), beta=[LOW])  # past the first-run summary
+
+    ats = {"id": 31, "title": "Flutter Developer SDE-1", "location": {"name": "Bangalore - Hybrid"},
+           "absolute_url": "https://boards.greenhouse.io/gamma/jobs/31",
+           "content": "Flutter and Dart apps. 1-3 years experience. CTC 20-30 LPA",
+           "first_published": TODAY.isoformat()}
+    link = "https://boards.greenhouse.io/gamma/jobs/31"
+    title = "Flutter Developer (SDE 1), Consumer App"
+
+    def extra(router):
+        router.get(link).respond(200, html=f"<html><h1>{title}</h1><body>Apply now</body></html>")
+
+    n = FakeNotifier()
+    dup = serp_job(company="Gamma", title=title, link=link)
+    do_run(settings, store, n, search=True, beta=[LOW], gamma=[ats],
+           serp={"jobs_results": [dup]}, extra=extra)
+    gamma_rows = [r["Key"] for r in store.jobs_rows if r["Company"] == "Gamma"]
+    assert gamma_rows == ["greenhouse:gamma:31"]
+    assert [j.key for j, _ in n.jobs] == ["greenhouse:gamma:31"]

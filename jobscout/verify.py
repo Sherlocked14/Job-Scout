@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 import httpx
 from rapidfuzz import fuzz
 
-from jobscout.extract import html_to_text, normalize_company, normalize_title
+from jobscout.extract import html_to_text, normalize_city, normalize_company, normalize_title
 from jobscout.models import Company, Job, Settings
 
 _UA = (
@@ -197,12 +197,17 @@ def is_allowed_link(
 
 
 def _city(location: str) -> str:
-    city = location.split(",")[0].strip().lower()
-    return "bengaluru" if city == "bangalore" else city
+    return normalize_city(location)
 
 
 def _same_place(a: Job, b: Job) -> bool:
     return (a.is_remote and b.is_remote) or _city(a.location) == _city(b.location)
+
+
+def _feed_ok(company: Company | None, ats_sources_ok: set[str]) -> bool:
+    if company is None or company.ats == "none":
+        return False
+    return f"{company.ats}:{normalize_company(company.name)}" in ats_sources_ok
 
 
 def verify_aggregated(
@@ -211,6 +216,7 @@ def verify_aggregated(
     companies: dict[str, Company],
     client: httpx.Client,
     s: Settings,
+    ats_sources_ok: set[str] | None = None,
 ) -> Job:
     # Path 1: the same posting exists in a company ATS feed (best title match wins).
     want = normalize_title(job.title)
@@ -221,6 +227,10 @@ def verify_aggregated(
             best, best_score = cand, score
     if best is not None:
         return best.model_copy(update={"verified": True})
+    # A healthy feed for this company is authoritative: a search copy it lacks must not be
+    # verified under a second key (duplicate row, second alert).
+    if _feed_ok(companies.get(normalize_company(job.company)), ats_sources_ok or set()):
+        return job.model_copy(update={"verified": False, "reason": "not in company feed"})
     # Path 2: an apply link on the company's own (or hosted-ATS) site shows the job live.
     for link in job.apply_links:
         if not is_allowed_link(link, job.company, companies, s):
