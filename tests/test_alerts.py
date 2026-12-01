@@ -111,3 +111,41 @@ def test_null_notifier_noops():
     n.send_job(make_job(), None)
     n.send_summary([], 0)
     n.send_health(["p"])
+
+
+@respx.mock
+def test_long_health_capped_and_fits_one_message():
+    route = respx.post("https://api.telegram.org/botTOKEN123/sendMessage").respond(200)
+    problems = [f"source {i} failed: " + "x" * 600 for i in range(40)]
+    with httpx.Client() as c:
+        _notifier(c).send_health(problems)
+    assert route.call_count == 1
+    text = json.loads(route.calls.last.request.content)["text"]
+    assert len(text) < 4096
+    assert text.endswith("+25 more")
+    assert text.count("\n• ") == 15
+    assert "source 14 failed" in text and "source 15 failed" not in text
+
+
+@respx.mock
+def test_escape_heavy_health_still_fits_and_counts_the_rest():
+    route = respx.post("https://api.telegram.org/botTOKEN123/sendMessage").respond(200)
+    problems = [f"source {i} failed: " + "<&>" * 300 for i in range(40)]
+    with httpx.Client() as c:
+        _notifier(c).send_health(problems)
+    text = json.loads(route.calls.last.request.content)["text"]
+    assert len(text) < 4096 and not text.endswith("\n…")  # fitted, not cut by send()
+    shown = text.count("\n• ")
+    assert 0 < shown <= 15
+    assert text.endswith(f"+{40 - shown} more")
+
+
+@respx.mock
+def test_send_truncation_never_splits_an_entity():
+    route = respx.post("https://api.telegram.org/botTOKEN123/sendMessage").respond(200)
+    with httpx.Client() as c:
+        _notifier(c).send("x" * 3998 + "&amp;" * 300)
+    text = json.loads(route.calls.last.request.content)["text"]
+    body = text.removesuffix("\n…")
+    assert body.endswith("x") or body.endswith("&amp;")
+    assert len(text) <= 4096

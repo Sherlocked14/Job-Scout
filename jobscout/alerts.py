@@ -11,6 +11,9 @@ log = logging.getLogger(__name__)
 
 MAX_LEN = 4096
 TRUNC_AT = 4000
+HEALTH_MAX_PROBLEMS = 15
+# 15 problems at this length (plus bullets and header) fit one message unescaped.
+HEALTH_PROBLEM_CHARS = 250
 
 
 def _num(x: float) -> str:
@@ -37,6 +40,10 @@ def _pay_text(job: Job, company: Company | None) -> str:
     return "unknown"
 
 
+def _clip(text: str, n: int) -> str:
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
 def _link(job: Job) -> str:
     return job.verified_url or job.url
 
@@ -58,7 +65,11 @@ class TelegramNotifier:
 
     def send(self, text: str) -> None:
         if len(text) > MAX_LEN:
-            text = text[:TRUNC_AT] + "\n…"
+            cut = text[:TRUNC_AT]
+            amp = cut.rfind("&")
+            if amp != -1 and ";" not in cut[amp:]:  # don't leave half an HTML entity
+                cut = cut[:amp]
+            text = cut + "\n…"
         url = f"https://api.telegram.org/bot{self._token}/sendMessage"
         payload = {
             "chat_id": self._chat_id,
@@ -87,8 +98,18 @@ class TelegramNotifier:
         self.send("\n".join(lines))
 
     def send_health(self, problems: list[str]) -> None:
-        lines = ["⚠️ Job Scout health"] + [f"• {escape(p)}" for p in problems]
-        self.send("\n".join(lines))
+        text = "⚠️ Job Scout health"
+        shown = 0
+        budget = TRUNC_AT - len("\n… +999 more")
+        for p in problems[:HEALTH_MAX_PROBLEMS]:
+            line = f"\n• {escape(_clip(p, HEALTH_PROBLEM_CHARS))}"
+            if len(text) + len(line) > budget:
+                break
+            text += line
+            shown += 1
+        if rest := len(problems) - shown:
+            text += f"\n… +{rest} more"
+        self.send(text)
 
 
 class NullNotifier:
