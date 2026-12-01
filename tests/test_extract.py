@@ -3,6 +3,7 @@ import pytest
 from jobscout.extract import (
     html_to_text,
     make_key,
+    normalize_city,
     normalize_company,
     normalize_title,
     parse_experience,
@@ -59,3 +60,31 @@ def test_normalize_title():
 
 def test_html_to_text():
     assert html_to_text("<p>Hi&nbsp;&amp; <b>bye</b></p><p>2&lt;3</p>") == "Hi & bye 2<3"
+
+
+@pytest.mark.parametrize("loc,expected", [
+    ("Bengaluru", "bengaluru"),
+    ("Bangalore", "bengaluru"),
+    ("Bengaluru, Karnataka, India", "bengaluru"),
+    ("Bangalore - Hybrid", "bengaluru"),
+    ("Bengaluru (Hybrid)", "bengaluru"),
+    ("IND - Bangalore", "bengaluru"),
+    ("Hyderabad, Bangalore", "bengaluru"),
+    ("Pune or Bangalore", "bengaluru"),
+    ("Bangalore/Remote", "bengaluru"),
+    ("Remote", "remote"),
+    ("Remote - India", "remote"),
+    ("Anywhere in India", "remote"),
+    ("Work from home", "remote"),
+    ("Pune, Maharashtra", "pune"),
+    ("Mumbai | Hybrid", "mumbai"),
+    ("", ""),
+])
+def test_normalize_city(loc, expected):
+    assert normalize_city(loc) == expected
+
+
+def test_search_key_ignores_city_spelling():
+    keys = {make_key("Acme", "Flutter Developer", c)
+            for c in ("Bengaluru", "Bangalore", "Bangalore - Hybrid", "Bengaluru, Karnataka, India")}
+    assert keys == {"acme|flutter developer|bengaluru"}

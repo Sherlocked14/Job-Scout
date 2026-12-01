@@ -48,12 +48,11 @@ def _to_job(r: dict, fx_to_inr: dict[str, float]) -> Job:
     company = r["company_name"]
     title = r["title"]
     location = r.get("location") or ""
-    city = location.split(",")[0].strip()
     links = [o["link"] for o in r.get("apply_options") or [] if o.get("link")]
     url = links[0] if links else (r.get("share_link") or "")
     salary = ext.get("salary")
     return Job(
-        key=make_key(company, title, city),
+        key=make_key(company, title, location),
         company=company,
         title=title,
         location=location,

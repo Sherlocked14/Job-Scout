@@ -37,6 +37,10 @@ _CURRENCY = {"₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "$": "USD", 
 
 _COMPANY_NOISE = {"pvt", "ltd", "private", "limited", "inc", "technologies", "india"}
 
+_CITY_SPLIT = re.compile(r"[,\-/(|)]|\bor\b", re.I)
+_BENGALURU = re.compile(r"\b(?:bengaluru|bangalore)\b", re.I)
+_REMOTEISH = re.compile(r"\b(?:remote|anywhere|work from home)\b", re.I)
+
 
 def html_to_text(html_str: str) -> str:
     return _WS.sub(" ", html.unescape(_TAG.sub(" ", html_str))).strip()
@@ -99,6 +103,16 @@ def normalize_company(name: str) -> str:
     return " ".join(w for w in words if w not in _COMPANY_NOISE)
 
 
+def normalize_city(location: str) -> str:
+    """One spelling per place: 'Bangalore - Hybrid', 'IND - Bangalore' -> 'bengaluru'."""
+    tokens = [t.strip() for t in _CITY_SPLIT.split(location.lower()) if t.strip()]
+    if any(_BENGALURU.search(t) for t in tokens):
+        return "bengaluru"
+    if _REMOTEISH.search(location):
+        return "remote"
+    return tokens[0] if tokens else ""
+
+
 def make_key(
     company: str,
     title: str,
@@ -108,4 +122,4 @@ def make_key(
 ) -> str:
     if ats_id and source:
         return f"{source}:{normalize_company(company)}:{ats_id}"
-    return f"{normalize_company(company)}|{normalize_title(title)}|{city.lower()}"
+    return f"{normalize_company(company)}|{normalize_title(title)}|{normalize_city(city)}"
