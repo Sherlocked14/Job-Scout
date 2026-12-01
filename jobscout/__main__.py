@@ -68,28 +68,28 @@ def _client() -> httpx.Client:
 
 def check_companies(settings: Settings, companies: list[Company], client) -> int:
     """Fetch every company feed and print a health table; 1 if any feed errored."""
-    rows: list[tuple[str, str, str, str, str]] = []
+    rows: list[tuple[str, str, str, str, str, str]] = []
     errors = 0
     for c in companies:
         if c.ats == "none":
-            rows.append((c.name, c.ats, "none", "-", "-"))
+            rows.append((c.name, c.ats, "none", "-", "-", ""))
             continue
         try:
             jobs = fetch_company(client, c, settings.fx_to_inr)
         except Exception as e:  # report every kind of failure per company
             errors += 1
-            rows.append((c.name, c.ats, f"ERROR {type(e).__name__}: {str(e)[:120]}", "-", "-"))
+            rows.append((c.name, c.ats, "ERROR", "-", "-", f"{type(e).__name__}: {str(e)[:160]}"))
             continue
         mobile = sum(1 for j in jobs if _has_keyword(j.title, settings.role_keywords))
-        rows.append((c.name, c.ats, "ok", str(len(jobs)), str(mobile)))
+        rows.append((c.name, c.ats, "ok", str(len(jobs)), str(mobile), ""))
 
-    header = ("name", "ats", "status", "total jobs", "mobile jobs")
-    w_name = max(len(header[0]), *(len(r[0]) for r in rows)) if rows else len(header[0])
-    w_ats = max(len(header[1]), *(len(r[1]) for r in rows)) if rows else len(header[1])
-    fmt = f"{{:<{w_name}}} | {{:<{w_ats}}} | {{:>10}} | {{:>11}} | {{}}"
-    print(fmt.format(header[0], header[1], header[3], header[4], header[2]))
-    for name, ats, status, total, mobile in rows:
-        print(fmt.format(name, ats, total, mobile, status))
+    header = ("name", "ats", "status", "total jobs", "mobile jobs", "detail")
+    w_name = max([len(header[0])] + [len(r[0]) for r in rows])
+    w_ats = max([len(header[1])] + [len(r[1]) for r in rows])
+    fmt = f"{{:<{w_name}}} | {{:<{w_ats}}} | {{:<6}} | {{:>10}} | {{:>11}} | {{}}"
+    print(fmt.format(*header).rstrip())
+    for row in rows:
+        print(fmt.format(*row).rstrip())
     ok = sum(1 for r in rows if r[2] == "ok")
     none = sum(1 for r in rows if r[2] == "none")
     print(f"\n{len(rows)} companies: {ok} ok, {errors} errors, {none} without a feed (ats: none)")
@@ -97,15 +97,19 @@ def check_companies(settings: Settings, companies: list[Company], client) -> int
 
 
 def _cmd_run(args) -> int:
+    from jobscout import sheet
     from jobscout.alerts import NullNotifier, TelegramNotifier
     from jobscout.pipeline import run
-    from jobscout.sheet import GSheetStore
 
     settings = load_settings(SETTINGS_PATH)
     companies = load_companies(COMPANIES_PATH)
     with _client() as client:
-        real = GSheetStore(os.environ["SHEET_ID"], os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+        real = sheet.GSheetStore(os.environ["SHEET_ID"], os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
         if args.dry_run:
+            if missing := real.missing_tabs():
+                print(f"The sheet has no Job Scout tabs yet (missing: {', '.join(missing)}). "
+                      "Run once without --dry-run to create them.", file=sys.stderr)
+                return 1
             store = DryRunStore(real)
             notifier = NullNotifier()
         else:

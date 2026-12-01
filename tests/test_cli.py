@@ -136,3 +136,31 @@ def test_check_companies_table(monkeypatch, tmp_path, capsys):
     assert cli.check_companies(cli.load_settings(cli.SETTINGS_PATH), companies, client=None) == 1
     companies.pop()
     assert cli.check_companies(cli.load_settings(cli.SETTINGS_PATH), companies, client=None) == 0
+
+
+def test_dry_run_on_fresh_sheet_exits_with_hint(monkeypatch, capsys):
+    import jobscout.__main__ as cli
+
+    class Fresh:
+        def __init__(self, sheet_id, sa_json):
+            pass
+
+        def missing_tabs(self):
+            return ["Jobs", "State"]
+
+        def load(self):
+            raise AssertionError("must not load a sheet without tabs")
+
+    monkeypatch.setattr("jobscout.sheet.GSheetStore", Fresh)
+    for k in cli.RUN_ENV:
+        monkeypatch.setenv(k, "x")
+    assert cli.main(["run", "--dry-run"]) == 1
+    assert "no Job Scout tabs yet" in capsys.readouterr().err
+
+
+def test_gsheetstore_missing_tabs():
+    from jobscout.sheet import GSheetStore
+
+    store = object.__new__(GSheetStore)
+    store._ws = {"Jobs": object(), "Runs": object()}
+    assert store.missing_tabs() == ["Unverified", "State", "Sources"]

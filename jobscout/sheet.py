@@ -200,6 +200,9 @@ class GSheetStore:
     def _tab(self, name: str):
         return self._ws[name]
 
+    def missing_tabs(self) -> list[str]:
+        return [name for name in TABS if name not in self._ws]
+
     def ensure_tabs(self) -> None:
         for name, headers in TABS.items():
             if name in self._ws:
